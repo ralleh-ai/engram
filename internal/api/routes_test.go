@@ -10,13 +10,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/isbe-bot/engram/internal/config"
-	"github.com/isbe-bot/engram/internal/curate"
-	"github.com/isbe-bot/engram/internal/govern"
-	"github.com/isbe-bot/engram/internal/ingest"
-	"github.com/isbe-bot/engram/internal/quality"
-	"github.com/isbe-bot/engram/internal/retrieve"
-	sqlitestore "github.com/isbe-bot/engram/internal/storage/sqlite"
+	"github.com/ralleh-ai/engram/internal/config"
+	"github.com/ralleh-ai/engram/internal/curate"
+	"github.com/ralleh-ai/engram/internal/govern"
+	"github.com/ralleh-ai/engram/internal/ingest"
+	"github.com/ralleh-ai/engram/internal/quality"
+	"github.com/ralleh-ai/engram/internal/retrieve"
+	sqlitestore "github.com/ralleh-ai/engram/internal/storage/sqlite"
 )
 
 type apiTestServer struct {

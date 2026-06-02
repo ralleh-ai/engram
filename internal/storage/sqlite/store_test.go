@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/isbe-bot/engram/internal/events"
-	"github.com/isbe-bot/engram/internal/models"
-	"github.com/isbe-bot/engram/internal/retention"
-	"github.com/isbe-bot/engram/internal/retrieve"
-	"github.com/isbe-bot/engram/pkg/contracts"
+	"github.com/ralleh-ai/engram/internal/events"
+	"github.com/ralleh-ai/engram/internal/models"
+	"github.com/ralleh-ai/engram/internal/retention"
+	"github.com/ralleh-ai/engram/internal/retrieve"
+	"github.com/ralleh-ai/engram/pkg/contracts"
 )
 
 func testEnv(id string) contracts.MutationEnvelope {

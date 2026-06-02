@@ -12,8 +12,8 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/isbe-bot/engram/internal/events"
-	"github.com/isbe-bot/engram/internal/migrations"
+	"github.com/ralleh-ai/engram/internal/events"
+	"github.com/ralleh-ai/engram/internal/migrations"
 )
 
 type Store struct {

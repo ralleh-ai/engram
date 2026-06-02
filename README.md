@@ -198,7 +198,7 @@ Copy/paste this into an OpenClaw session on the target host:
 You are installing ENGRAM, a local-first governed memory daemon and CLI for OpenClaw.
 
 Goal:
-Install ENGRAM from https://github.com/isbe-bot/engram, run it as a local sidecar, verify health/search, and optionally enable the native OpenClaw plugin.
+Install ENGRAM from https://github.com/ralleh-ai/engram, run it as a local sidecar, verify health/search, and optionally enable the native OpenClaw plugin.
 
 Rules:
 - Act on this host. Do not ask me to run commands unless you are blocked by permissions.
@@ -211,7 +211,7 @@ Rules:
 Steps:
 1. Inspect the host: OS, architecture, Go version, git, systemd availability, OpenClaw workspace path, and whether `engramd` / `engramctl` already exist.
 2. Clone or update the repo:
-   - If no checkout exists: `git clone https://github.com/isbe-bot/engram.git ~/engram`
+   - If no checkout exists: `git clone https://github.com/ralleh-ai/engram.git ~/engram`
    - If a checkout exists: fetch/pull safely after checking `git status`.
 3. Build:
    - `make build`

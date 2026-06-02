@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/isbe-bot/engram/internal/events"
+	"github.com/ralleh-ai/engram/internal/events"
 )
 
 type eventWriter interface {

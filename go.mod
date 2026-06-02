@@ -1,4 +1,4 @@
-module github.com/isbe-bot/engram
+module github.com/ralleh-ai/engram
 
 go 1.26.3
 

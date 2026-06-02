@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	sqlitestore "github.com/isbe-bot/engram/internal/storage/sqlite"
+	sqlitestore "github.com/ralleh-ai/engram/internal/storage/sqlite"
 )
 
 func TestPortableJSONLImportExportRoundTrip(t *testing.T) {

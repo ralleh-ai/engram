@@ -12,12 +12,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/isbe-bot/engram/internal/config"
-	"github.com/isbe-bot/engram/internal/events"
-	"github.com/isbe-bot/engram/internal/models"
-	"github.com/isbe-bot/engram/internal/quality"
-	"github.com/isbe-bot/engram/internal/retrieve"
-	"github.com/isbe-bot/engram/pkg/contracts"
+	"github.com/ralleh-ai/engram/internal/config"
+	"github.com/ralleh-ai/engram/internal/events"
+	"github.com/ralleh-ai/engram/internal/models"
+	"github.com/ralleh-ai/engram/internal/quality"
+	"github.com/ralleh-ai/engram/internal/retrieve"
+	"github.com/ralleh-ai/engram/pkg/contracts"
 )
 
 type ingestor interface {

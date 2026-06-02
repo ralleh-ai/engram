@@ -15,16 +15,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/isbe-bot/engram/internal/config"
-	"github.com/isbe-bot/engram/internal/embedding"
-	"github.com/isbe-bot/engram/internal/events"
-	"github.com/isbe-bot/engram/internal/index"
-	"github.com/isbe-bot/engram/internal/models"
-	"github.com/isbe-bot/engram/internal/quality"
-	"github.com/isbe-bot/engram/internal/retention"
-	qdrantstore "github.com/isbe-bot/engram/internal/storage/qdrant"
-	sqlitestore "github.com/isbe-bot/engram/internal/storage/sqlite"
-	"github.com/isbe-bot/engram/pkg/contracts"
+	"github.com/ralleh-ai/engram/internal/config"
+	"github.com/ralleh-ai/engram/internal/embedding"
+	"github.com/ralleh-ai/engram/internal/events"
+	"github.com/ralleh-ai/engram/internal/index"
+	"github.com/ralleh-ai/engram/internal/models"
+	"github.com/ralleh-ai/engram/internal/quality"
+	"github.com/ralleh-ai/engram/internal/retention"
+	qdrantstore "github.com/ralleh-ai/engram/internal/storage/qdrant"
+	sqlitestore "github.com/ralleh-ai/engram/internal/storage/sqlite"
+	"github.com/ralleh-ai/engram/pkg/contracts"
 )
 
 func main() {

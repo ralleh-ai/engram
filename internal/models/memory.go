@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/isbe-bot/engram/internal/policy"
+	"github.com/ralleh-ai/engram/internal/policy"
 )
 
 const (

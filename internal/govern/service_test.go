@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/isbe-bot/engram/internal/models"
-	"github.com/isbe-bot/engram/pkg/contracts"
+	"github.com/ralleh-ai/engram/internal/models"
+	"github.com/ralleh-ai/engram/pkg/contracts"
 )
 
 type fakeStore struct {

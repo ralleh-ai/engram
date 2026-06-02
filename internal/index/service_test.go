@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/isbe-bot/engram/internal/embedding"
-	"github.com/isbe-bot/engram/internal/models"
-	"github.com/isbe-bot/engram/internal/retrieve"
-	"github.com/isbe-bot/engram/internal/storage/qdrant"
+	"github.com/ralleh-ai/engram/internal/embedding"
+	"github.com/ralleh-ai/engram/internal/models"
+	"github.com/ralleh-ai/engram/internal/retrieve"
+	"github.com/ralleh-ai/engram/internal/storage/qdrant"
 )
 
 type fakeVectorStore struct {

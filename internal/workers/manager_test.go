@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/isbe-bot/engram/internal/config"
+	"github.com/ralleh-ai/engram/internal/config"
 )
 
 type fakeStore struct {
