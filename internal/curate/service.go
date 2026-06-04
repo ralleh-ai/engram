@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ralleh-ai/engram/internal/models"
-	"github.com/ralleh-ai/engram/pkg/contracts"
+	"github.com/ralleh-ai/ralleh-memory/internal/models"
+	"github.com/ralleh-ai/ralleh-memory/pkg/contracts"
 )
 
 type memoryCreator interface {

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ralleh-ai/engram/internal/citations"
+	"github.com/ralleh-ai/ralleh-memory/internal/citations"
 )
 
 type SearchResult = map[string]any

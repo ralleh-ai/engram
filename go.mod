@@ -1,4 +1,4 @@
-module github.com/ralleh-ai/engram
+module github.com/ralleh-ai/ralleh-memory
 
 go 1.26.3
 

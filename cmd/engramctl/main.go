@@ -15,16 +15,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ralleh-ai/engram/internal/config"
-	"github.com/ralleh-ai/engram/internal/embedding"
-	"github.com/ralleh-ai/engram/internal/events"
-	"github.com/ralleh-ai/engram/internal/index"
-	"github.com/ralleh-ai/engram/internal/models"
-	"github.com/ralleh-ai/engram/internal/quality"
-	"github.com/ralleh-ai/engram/internal/retention"
-	qdrantstore "github.com/ralleh-ai/engram/internal/storage/qdrant"
-	sqlitestore "github.com/ralleh-ai/engram/internal/storage/sqlite"
-	"github.com/ralleh-ai/engram/pkg/contracts"
+	"github.com/ralleh-ai/ralleh-memory/internal/config"
+	"github.com/ralleh-ai/ralleh-memory/internal/embedding"
+	"github.com/ralleh-ai/ralleh-memory/internal/events"
+	"github.com/ralleh-ai/ralleh-memory/internal/index"
+	"github.com/ralleh-ai/ralleh-memory/internal/models"
+	"github.com/ralleh-ai/ralleh-memory/internal/quality"
+	"github.com/ralleh-ai/ralleh-memory/internal/retention"
+	qdrantstore "github.com/ralleh-ai/ralleh-memory/internal/storage/qdrant"
+	sqlitestore "github.com/ralleh-ai/ralleh-memory/internal/storage/sqlite"
+	"github.com/ralleh-ai/ralleh-memory/pkg/contracts"
 )
 
 func main() {

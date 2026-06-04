@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ralleh-ai/engram/internal/citations"
-	"github.com/ralleh-ai/engram/internal/models"
-	"github.com/ralleh-ai/engram/internal/retrieve"
-	"github.com/ralleh-ai/engram/pkg/contracts"
+	"github.com/ralleh-ai/ralleh-memory/internal/citations"
+	"github.com/ralleh-ai/ralleh-memory/internal/models"
+	"github.com/ralleh-ai/ralleh-memory/internal/retrieve"
+	"github.com/ralleh-ai/ralleh-memory/pkg/contracts"
 )
 
 func (s *Store) CreateMemoryObject(ctx context.Context, m models.MemoryObject, env contracts.MutationEnvelope) (models.MemoryObject, error) {

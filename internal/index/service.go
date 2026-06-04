@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/ralleh-ai/engram/internal/citations"
-	"github.com/ralleh-ai/engram/internal/embedding"
-	"github.com/ralleh-ai/engram/internal/models"
-	"github.com/ralleh-ai/engram/internal/retrieve"
-	"github.com/ralleh-ai/engram/internal/storage/qdrant"
+	"github.com/ralleh-ai/ralleh-memory/internal/citations"
+	"github.com/ralleh-ai/ralleh-memory/internal/embedding"
+	"github.com/ralleh-ai/ralleh-memory/internal/models"
+	"github.com/ralleh-ai/ralleh-memory/internal/retrieve"
+	"github.com/ralleh-ai/ralleh-memory/internal/storage/qdrant"
 )
 
 type Embedder interface {

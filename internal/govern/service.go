@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/ralleh-ai/engram/internal/models"
-	"github.com/ralleh-ai/engram/internal/policy"
-	"github.com/ralleh-ai/engram/pkg/contracts"
+	"github.com/ralleh-ai/ralleh-memory/internal/models"
+	"github.com/ralleh-ai/ralleh-memory/internal/policy"
+	"github.com/ralleh-ai/ralleh-memory/pkg/contracts"
 )
 
 const protectedConfidenceThreshold = 0.90

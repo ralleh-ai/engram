@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ralleh-ai/engram/internal/policy"
+	"github.com/ralleh-ai/ralleh-memory/internal/policy"
 )
 
 const (

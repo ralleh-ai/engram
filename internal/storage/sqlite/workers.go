@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ralleh-ai/engram/internal/workers"
+	"github.com/ralleh-ai/ralleh-memory/internal/workers"
 )
 
 func (s *Store) EnqueueWorkerJob(ctx context.Context, jobType string, payload map[string]any, idempotencyKey string, maxAttempts int) (int64, error) {

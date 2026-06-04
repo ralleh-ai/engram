@@ -1,14 +1,14 @@
-# ENGRAM (Go Core)
+# Ralleh Memory (ENGRAM Go Core)
 
 Open-source memory intelligence core for AI agents.
 
-ENGRAM is the local memory service layer for long-running AI assistants. It turns scattered chat history, operational events, curated notes, corrections, and project context into governed, searchable, cited memory that an assistant can trust across sessions.
+Ralleh Memory is the public product name for ENGRAM, the local memory service layer for long-running AI assistants. It turns scattered chat history, operational events, curated notes, corrections, and project context into governed, searchable, cited memory that an assistant can trust across sessions.
 
-Where a simple script-based memory system is usually a pile of cron jobs, markdown files, Redis buffers, and vector-search helpers, ENGRAM makes memory an operable service: a daemon, a CLI, a versioned schema, an audit trail, retrieval APIs, quality reports, backups, and release gates.
+Where a simple script-based memory system is usually a pile of cron jobs, markdown files, Redis buffers, and vector-search helpers, Ralleh Memory turns ENGRAM into an operable service: a daemon, a CLI, a versioned schema, an audit trail, retrieval APIs, quality reports, backups, and release gates.
 
-## What ENGRAM is
+## What Ralleh Memory is
 
-ENGRAM is a local-first memory intelligence platform composed of:
+Ralleh Memory is a local-first memory intelligence platform composed of ENGRAM core services:
 
 - **`engramd`** — a daemon that exposes HTTP APIs for ingesting events, curating memory, retrieving cited context, tracking quality, and managing background work.
 - **`engramctl`** — an operator CLI for health checks, migrations, search, curation, correction, history, reindexing, retention/compaction reports, backup, restore, and quality reporting.
@@ -18,9 +18,9 @@ ENGRAM is a local-first memory intelligence platform composed of:
 
 The goal is not just to store memories. The goal is to make memory **reliable enough to build agentic software on top of it**.
 
-## What ENGRAM does
+## What Ralleh Memory does
 
-ENGRAM gives an assistant a governed memory lifecycle:
+Ralleh Memory gives an assistant a governed memory lifecycle:
 
 1. **Ingest** operational events, chat-derived context, workflow events, task outcomes, and external observations.
 2. **Curate** accepted memory objects with type, scope, classification, confidence, provenance, and source references.
@@ -33,9 +33,9 @@ ENGRAM gives an assistant a governed memory lifecycle:
 
 ## Why this improves OpenClaw
 
-OpenClaw is excellent at orchestrating live conversations, tools, sessions, agents, and plugins. ENGRAM improves the long-term memory side of that system by moving memory from script convention into a real service boundary.
+OpenClaw is excellent at orchestrating live conversations, tools, sessions, agents, and plugins. Ralleh Memory improves the long-term memory side of that system by moving memory from script convention into a real service boundary.
 
-With ENGRAM, OpenClaw gets:
+With Ralleh Memory, OpenClaw gets:
 
 - **Durable continuity** — important context survives restarts, compactions, session churn, and agent handoffs.
 - **Cited recall** — memory results carry source references so the assistant can show where a claim came from instead of relying on vague recollection.
@@ -54,7 +54,7 @@ In practice, this means OpenClaw agents can remember project decisions, user pre
 - **For operators:** memory has health checks, backups, restore paths, quality reports, release artifacts, and service management.
 - **For developers:** memory has contracts, migrations, tests, APIs, and deterministic behavior instead of ad hoc scripts.
 - **For agent teams:** shared project context, specialist-agent lessons, and cross-agent patterns can be recalled with citations.
-- **For production VPS deployments:** ENGRAM can run locally beside OpenClaw with SQLite + Qdrant, avoiding dependence on a remote SaaS memory backend.
+- **For production VPS deployments:** Ralleh Memory can run locally beside OpenClaw with SQLite + Qdrant, avoiding dependence on a remote SaaS memory backend.
 
 ## Binaries
 - `engramd`: local daemon/service (ingest, curation, retrieval, governance, quality)
@@ -64,13 +64,13 @@ In practice, this means OpenClaw agents can remember project decisions, user pre
 
 ### Docker + Qdrant development path
 
-The fastest way to try ENGRAM with semantic retrieval is Docker Compose:
+The fastest way to try Ralleh Memory with semantic retrieval is Docker Compose:
 
 ```bash
 docker compose up --build
 ```
 
-This starts ENGRAM plus Qdrant and stores local runtime data under `./data/`.
+This starts Ralleh Memory plus Qdrant and stores local runtime data under `./data/`.
 
 ### Local binary path
 
@@ -96,7 +96,7 @@ make test
 
 ## Configuration
 
-ENGRAM loads YAML first, applies sensible defaults, then applies environment variable overrides.
+Ralleh Memory loads YAML first, applies sensible defaults, then applies environment variable overrides.
 
 Key YAML fields:
 
@@ -157,21 +157,21 @@ Supported environment overrides:
 
 ## Production security recommendations
 
-- Keep `server.bind` on `127.0.0.1` unless ENGRAM is intentionally being exposed.
+- Keep `server.bind` on `127.0.0.1` unless Ralleh Memory is intentionally being exposed.
 - Set scoped `server.api_keys` or `ENGRAM_READ_API_KEY` / `ENGRAM_WRITE_API_KEY` / `ENGRAM_ADMIN_API_KEY` before putting ENGRAM behind Docker port publishing, a reverse proxy, Tailscale, or any non-local interface. The legacy `server.api_key` / `ENGRAM_API_KEY` still works as an admin-compatible token for simple local deployments.
 - Authenticated clients must send `Authorization: Bearer <token>`.
 - `/v1/health` remains unauthenticated for local liveness checks. All other API endpoints, including `/metrics`, require a valid token when configured.
 - Prefer least privilege: give dashboards/search adapters `read`, ingestion/curation jobs `read, write`, and operators `admin`.
 - Keep `server.max_body_bytes` low enough for expected memory payloads. The default is 1 MiB.
-- Set `server.rate_limit_per_minute` when exposing ENGRAM beyond trusted local automation. `0` disables rate limiting for local sidecars.
+- Set `server.rate_limit_per_minute` when exposing Ralleh Memory beyond trusted local automation. `0` disables rate limiting for local sidecars.
 - Rotate API keys by changing `server.api_key` or `ENGRAM_API_KEY`, restarting `engramd`, then updating clients. Avoid logging or committing tokens.
 - Prefer backup/restore workflows over direct SQLite edits.
 
 ## OpenClaw integration
 
-ENGRAM can be used as OpenClaw's governed semantic memory sidecar in two ways:
+Ralleh Memory can be used as OpenClaw's governed semantic memory sidecar in two ways:
 
-1. **Native OpenClaw plugin** — preferred when plugin install is available. [`integrations/openclaw-plugin/`](integrations/openclaw-plugin/) registers ENGRAM as a memory corpus supplement plus `engram_status`, `engram_search`, `engram_get`, and optional `engram_curate` tools. See [`docs/OPENCLAW_PLUGIN.md`](docs/OPENCLAW_PLUGIN.md).
+1. **Native OpenClaw plugin** — preferred when plugin install is available. [`integrations/openclaw-plugin/`](integrations/openclaw-plugin/) registers Ralleh Memory as a memory corpus supplement plus `engram_status`, `engram_search`, `engram_get`, and optional `engram_curate` tools. See [`docs/OPENCLAW_PLUGIN.md`](docs/OPENCLAW_PLUGIN.md).
 2. **Script adapter** — compatibility path for existing memory wrapper scripts.
 
 The script adapter is provided at:
@@ -188,21 +188,21 @@ ENGRAM_CONFIG=/etc/engram/engram.yaml \
 node examples/openclaw/mem-search-engram.js "project decision" --json --limit 5
 ```
 
-Both paths preserve ENGRAM's API key handling, citations, confidence filters, and Qdrant-backed recall. The plugin tries HTTP first and safely falls back to `engramctl` when configured.
+Both paths preserve Ralleh Memory's API key handling, citations, confidence filters, and Qdrant-backed recall. The plugin tries HTTP first and safely falls back to `engramctl` when configured.
 
-### Prompt for installing ENGRAM with OpenClaw
+### Prompt for installing Ralleh Memory with OpenClaw
 
 Copy/paste this into an OpenClaw session on the target host:
 
 ```text
-You are installing ENGRAM, a local-first governed memory daemon and CLI for OpenClaw.
+You are installing Ralleh Memory, the local-first governed memory daemon and CLI for OpenClaw.
 
 Goal:
-Install ENGRAM from https://github.com/ralleh-ai/engram, run it as a local sidecar, verify health/search, and optionally enable the native OpenClaw plugin.
+Install Ralleh Memory from https://github.com/ralleh-ai/ralleh-memory, run it as a local sidecar, verify health/search, and optionally enable the native OpenClaw plugin.
 
 Rules:
 - Act on this host. Do not ask me to run commands unless you are blocked by permissions.
-- Do not expose ENGRAM publicly. Keep it bound to 127.0.0.1 unless I explicitly approve otherwise.
+- Do not expose Ralleh Memory publicly. Keep it bound to 127.0.0.1 unless I explicitly approve otherwise.
 - Use scoped API tokens: read for search/get, write for ingest/curate, admin only for operators.
 - Preserve existing data/config if ENGRAM is already installed. Back up before replacing binaries or config.
 - Prefer systemd user service for a per-user OpenClaw sidecar; use system service only if this host is intentionally managed that way.
@@ -211,7 +211,7 @@ Rules:
 Steps:
 1. Inspect the host: OS, architecture, Go version, git, systemd availability, OpenClaw workspace path, and whether `engramd` / `engramctl` already exist.
 2. Clone or update the repo:
-   - If no checkout exists: `git clone https://github.com/ralleh-ai/engram.git ~/engram`
+   - If no checkout exists: `git clone https://github.com/ralleh-ai/ralleh-memory.git ~/engram`
    - If a checkout exists: fetch/pull safely after checking `git status`.
 3. Build:
    - `make build`

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "type": "module",
   "private": true,
-  "description": "OpenClaw plugin integration for ENGRAM governed memory.",
+  "description": "OpenClaw plugin integration for Ralleh Memory (ENGRAM) governed memory.",
   "main": "./index.js",
   "openclaw": {
     "extensions": ["./index.js"],

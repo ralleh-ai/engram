@@ -10,13 +10,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ralleh-ai/engram/internal/config"
-	"github.com/ralleh-ai/engram/internal/curate"
-	"github.com/ralleh-ai/engram/internal/govern"
-	"github.com/ralleh-ai/engram/internal/ingest"
-	"github.com/ralleh-ai/engram/internal/quality"
-	"github.com/ralleh-ai/engram/internal/retrieve"
-	sqlitestore "github.com/ralleh-ai/engram/internal/storage/sqlite"
+	"github.com/ralleh-ai/ralleh-memory/internal/config"
+	"github.com/ralleh-ai/ralleh-memory/internal/curate"
+	"github.com/ralleh-ai/ralleh-memory/internal/govern"
+	"github.com/ralleh-ai/ralleh-memory/internal/ingest"
+	"github.com/ralleh-ai/ralleh-memory/internal/quality"
+	"github.com/ralleh-ai/ralleh-memory/internal/retrieve"
+	sqlitestore "github.com/ralleh-ai/ralleh-memory/internal/storage/sqlite"
 )
 
 type apiTestServer struct {

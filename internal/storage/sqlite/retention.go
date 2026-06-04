@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/ralleh-ai/engram/internal/models"
-	"github.com/ralleh-ai/engram/internal/retention"
+	"github.com/ralleh-ai/ralleh-memory/internal/models"
+	"github.com/ralleh-ai/ralleh-memory/internal/retention"
 )
 
 func (s *Store) RetentionCandidates(ctx context.Context, policy retention.Policy, now time.Time) ([]retention.Candidate, retention.Summary, error) {

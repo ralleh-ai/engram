@@ -27,16 +27,16 @@ const CurateSchema = Type.Object({
 
 export default definePluginEntry({
   id: 'engram',
-  name: 'ENGRAM Memory',
-  description: 'First-class OpenClaw integration for ENGRAM governed memory.',
+  name: 'Ralleh Memory',
+  description: 'First-class OpenClaw integration for Ralleh Memory (ENGRAM) governed memory.',
   register(api) {
     const config = resolveEngramConfig(api.pluginConfig);
     const client = createEngramClient(config);
 
     api.registerMemoryPromptSupplement(() => [
-      'ENGRAM memory is available as a governed, cited long-term memory corpus.',
-      'Use memory_search for normal recall; ENGRAM results may appear with engram:// paths and provenance hashes.',
-      'Use engram_search / engram_get / engram_curate when you need explicit ENGRAM operations.',
+      'Ralleh Memory is available as a governed, cited long-term memory corpus.',
+      'Use memory_search for normal recall; Ralleh Memory results may appear with engram:// paths and provenance hashes.',
+      'Use engram_search / engram_get / engram_curate when you need explicit Ralleh Memory operations.',
     ]);
 
     api.registerMemoryCorpusSupplement({
@@ -59,8 +59,8 @@ export default definePluginEntry({
 
     api.registerTool({
       name: 'engram_status',
-      label: 'ENGRAM Status',
-      description: 'Check ENGRAM daemon health using HTTP first and engramctl fallback when enabled.',
+      label: 'Ralleh Memory Status',
+      description: 'Check Ralleh Memory daemon health using HTTP first and engramctl fallback when enabled.',
       parameters: Type.Object({}),
       async execute() {
         const health = await client.health();
@@ -70,8 +70,8 @@ export default definePluginEntry({
 
     api.registerTool({
       name: 'engram_search',
-      label: 'ENGRAM Search',
-      description: 'Search governed ENGRAM memory with citations, quality filters, and safe CLI fallback.',
+      label: 'Ralleh Memory Search',
+      description: 'Search governed Ralleh Memory with citations, quality filters, and safe CLI fallback.',
       parameters: SearchSchema,
       async execute(_toolCallId, params) {
         const result = await client.search(params);
@@ -81,8 +81,8 @@ export default definePluginEntry({
 
     api.registerTool({
       name: 'engram_get',
-      label: 'ENGRAM Get',
-      description: 'Read one ENGRAM memory object by object_id.',
+      label: 'Ralleh Memory Get',
+      description: 'Read one Ralleh Memory object by object_id.',
       parameters: GetSchema,
       async execute(_toolCallId, params) {
         const memory = await client.get(params.object_id);
@@ -92,8 +92,8 @@ export default definePluginEntry({
 
     api.registerTool({
       name: 'engram_curate',
-      label: 'ENGRAM Curate',
-      description: 'Write a governed ENGRAM memory object. Requires a write/admin ENGRAM token or CLI config.',
+      label: 'Ralleh Memory Curate',
+      description: 'Write a governed Ralleh Memory object. Requires a write/admin token or CLI config.',
       parameters: CurateSchema,
       async execute(_toolCallId, params) {
         const memory = await client.curate(params);

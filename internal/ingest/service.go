@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/ralleh-ai/engram/internal/events"
+	"github.com/ralleh-ai/ralleh-memory/internal/events"
 )
 
 type eventWriter interface {

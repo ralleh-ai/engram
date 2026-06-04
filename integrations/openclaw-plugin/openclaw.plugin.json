@@ -1,7 +1,7 @@
 {
   "id": "engram",
-  "name": "ENGRAM Memory",
-  "description": "Governed ENGRAM memory corpus, tools, and OpenClaw fallback integration.",
+  "name": "Ralleh Memory",
+  "description": "Governed Ralleh Memory corpus, tools, and OpenClaw fallback integration.",
   "version": "0.1.0",
   "activation": { "onStartup": true },
   "contracts": {
@@ -11,8 +11,8 @@
     "engram_curate": { "optional": true }
   },
   "uiHints": {
-    "apiKey": { "label": "ENGRAM API key", "sensitive": true },
-    "endpoint": { "label": "ENGRAM endpoint", "placeholder": "http://127.0.0.1:8787" },
+    "apiKey": { "label": "Ralleh Memory API key", "sensitive": true },
+    "endpoint": { "label": "Ralleh Memory endpoint", "placeholder": "http://127.0.0.1:8787" },
     "configPath": { "label": "engram.yaml path", "placeholder": "~/.config/engram/engram.yaml" }
   },
   "configSchema": {

@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ralleh-ai/engram/internal/events"
-	"github.com/ralleh-ai/engram/internal/models"
-	"github.com/ralleh-ai/engram/internal/retention"
-	"github.com/ralleh-ai/engram/internal/retrieve"
-	"github.com/ralleh-ai/engram/pkg/contracts"
+	"github.com/ralleh-ai/ralleh-memory/internal/events"
+	"github.com/ralleh-ai/ralleh-memory/internal/models"
+	"github.com/ralleh-ai/ralleh-memory/internal/retention"
+	"github.com/ralleh-ai/ralleh-memory/internal/retrieve"
+	"github.com/ralleh-ai/ralleh-memory/pkg/contracts"
 )
 
 func testEnv(id string) contracts.MutationEnvelope {

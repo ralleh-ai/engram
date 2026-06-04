@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ralleh-ai/engram/internal/config"
+	"github.com/ralleh-ai/ralleh-memory/internal/config"
 )
 
 type fakeStore struct {
