@@ -25,11 +25,33 @@ func TestMemoryObjectNormalizeAndValidateContractFields(t *testing.T) {
 	if obj.Scope != "local" {
 		t.Fatalf("expected default scope local, got %q", obj.Scope)
 	}
+	if obj.Visibility != "workspace" {
+		t.Fatalf("expected default visibility workspace, got %q", obj.Visibility)
+	}
+	if obj.Importance <= 0 {
+		t.Fatalf("expected default importance > 0, got %v", obj.Importance)
+	}
 	if obj.ProvenanceHash == "" {
 		t.Fatal("expected provenance hash")
 	}
 	if obj.ProvenanceHash != obj.ComputeProvenanceHash() {
 		t.Fatal("expected deterministic provenance hash")
+	}
+}
+
+func TestMemoryObjectNormalizeLegacyTypeAlias(t *testing.T) {
+	obj := MemoryObject{
+		Type:           "workflow-pattern",
+		Content:        "Use history endpoint for audit review",
+		SourceRefs:     []string{"spec:migration-safe"},
+		Classification: "operations",
+	}
+
+	if err := obj.NormalizeAndValidate(time.Now().UTC()); err != nil {
+		t.Fatalf("normalize alias type: %v", err)
+	}
+	if obj.Type != "workflow_pattern" {
+		t.Fatalf("expected alias to normalize to workflow_pattern, got %q", obj.Type)
 	}
 }
 

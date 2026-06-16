@@ -6,6 +6,7 @@ import (
 
 	"github.com/ralleh-ai/ralleh-memory/internal/citations"
 	"github.com/ralleh-ai/ralleh-memory/internal/embedding"
+	"github.com/ralleh-ai/ralleh-memory/internal/longterm"
 	"github.com/ralleh-ai/ralleh-memory/internal/models"
 	"github.com/ralleh-ai/ralleh-memory/internal/retrieve"
 	"github.com/ralleh-ai/ralleh-memory/internal/storage/qdrant"
@@ -15,19 +16,13 @@ type Embedder interface {
 	Embed(text string) []float32
 }
 
-type VectorStore interface {
-	EnsureCollection(ctx context.Context, vectorSize int) error
-	Upsert(ctx context.Context, points []qdrant.Point) error
-	Search(ctx context.Context, vector []float32, limit int, filter map[string]any) ([]qdrant.SearchResult, error)
-}
-
 type Service struct {
-	vectors    VectorStore
+	vectors    longterm.Store
 	embedder   Embedder
 	vectorSize int
 }
 
-func NewService(vectors VectorStore, embedder Embedder, vectorSize int) *Service {
+func NewService(vectors longterm.Store, embedder Embedder, vectorSize int) *Service {
 	if vectorSize <= 0 {
 		vectorSize = embedding.HashVectorSize
 	}
@@ -57,6 +52,12 @@ func (s *Service) IndexMemory(ctx context.Context, obj models.MemoryObject) erro
 			"confidence":      obj.Confidence,
 			"classification":  obj.Classification,
 			"scope":           obj.Scope,
+			"visibility":      obj.Visibility,
+			"agent":           obj.Agent,
+			"workspace":       obj.Workspace,
+			"importance":      obj.Importance,
+			"ttl_seconds":     obj.TTLSeconds,
+			"promoted_at":     obj.PromotedAt,
 			"provenance_hash": obj.ProvenanceHash,
 			"status":          obj.Status,
 			"created_at":      obj.CreatedAt,
@@ -111,6 +112,12 @@ func qdrantFilter(q retrieve.Query) map[string]any {
 	}
 	if q.MinConfidence > 0 {
 		must = append(must, map[string]any{"key": "confidence", "range": map[string]any{"gte": q.MinConfidence}})
+	}
+	if q.Agent != "" {
+		must = append(must, matchFilter("agent", q.Agent))
+	}
+	if q.Workspace != "" {
+		must = append(must, matchFilter("workspace", q.Workspace))
 	}
 	if len(must) == 0 {
 		return nil

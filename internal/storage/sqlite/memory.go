@@ -24,6 +24,14 @@ func (s *Store) CreateMemoryObject(ctx context.Context, m models.MemoryObject, e
 	if err := m.NormalizeAndValidate(time.Now().UTC()); err != nil {
 		return models.MemoryObject{}, err
 	}
+	env = env.WithDefaults(contracts.MutationEnvelope{
+		ActorID:    "system",
+		MutationID: fmt.Sprintf("mut-%d", time.Now().UTC().UnixNano()),
+		Signature:  "unsigned",
+	})
+	if err := env.Validate(); err != nil {
+		return models.MemoryObject{}, err
+	}
 
 	sourceRefsJSON, err := json.Marshal(m.SourceRefs)
 	if err != nil {
@@ -33,10 +41,11 @@ func (s *Store) CreateMemoryObject(ctx context.Context, m models.MemoryObject, e
 	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO memory_objects (
 			object_id, type, schema_version, content, source_refs_json,
-			confidence, classification, scope, provenance_hash, status, created_at, updated_at
+			confidence, classification, scope, visibility, agent, workspace,
+			importance, ttl_seconds, promoted_at, provenance_hash, status, created_at, updated_at
 		)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, m.ObjectID, m.Type, m.SchemaVer, m.Content, string(sourceRefsJSON), m.Confidence, m.Classification, m.Scope, m.ProvenanceHash, m.Status, m.CreatedAt, m.UpdatedAt)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, m.ObjectID, m.Type, m.SchemaVer, m.Content, string(sourceRefsJSON), m.Confidence, m.Classification, m.Scope, m.Visibility, m.Agent, m.Workspace, m.Importance, m.TTLSeconds, m.PromotedAt, m.ProvenanceHash, m.Status, m.CreatedAt, m.UpdatedAt)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return models.MemoryObject{}, fmt.Errorf("memory object already exists: %s", m.ObjectID)
@@ -48,10 +57,30 @@ func (s *Store) CreateMemoryObject(ctx context.Context, m models.MemoryObject, e
 		return models.MemoryObject{}, err
 	}
 
+	if strings.EqualFold(m.Type, "relationship") {
+		if sourceID, relation, targetID, confidence, ok := extractRelationshipEdge(m.Content); ok {
+			_, err := s.UpsertMemoryRelationship(ctx, models.MemoryRelationship{
+				SourceObjectID: sourceID,
+				Relation:       relation,
+				TargetObjectID: targetID,
+				Confidence:     confidence,
+				SourceRefs:     m.SourceRefs,
+			}, env)
+			if err != nil {
+				return models.MemoryObject{}, err
+			}
+		}
+	}
+
 	return m, nil
 }
 
 func (s *Store) CorrectMemoryObject(ctx context.Context, objectID, content, reason string, sourceRefs []string, env contracts.MutationEnvelope) (models.MemoryObject, error) {
+	env = env.Normalized()
+	if err := env.Validate(); err != nil {
+		return models.MemoryObject{}, err
+	}
+
 	obj, err := s.GetMemoryObject(ctx, objectID)
 	if err != nil {
 		return models.MemoryObject{}, err
@@ -97,10 +126,30 @@ func (s *Store) CorrectMemoryObject(ctx context.Context, objectID, content, reas
 		return models.MemoryObject{}, err
 	}
 
+	if strings.EqualFold(obj.Type, "relationship") {
+		if sourceID, relation, targetID, confidence, ok := extractRelationshipEdge(obj.Content); ok {
+			_, err := s.UpsertMemoryRelationship(ctx, models.MemoryRelationship{
+				SourceObjectID: sourceID,
+				Relation:       relation,
+				TargetObjectID: targetID,
+				Confidence:     confidence,
+				SourceRefs:     obj.SourceRefs,
+			}, env)
+			if err != nil {
+				return models.MemoryObject{}, err
+			}
+		}
+	}
+
 	return obj, nil
 }
 
 func (s *Store) DeprecateMemoryObject(ctx context.Context, objectID, reason string, env contracts.MutationEnvelope) (models.MemoryObject, error) {
+	env = env.Normalized()
+	if err := env.Validate(); err != nil {
+		return models.MemoryObject{}, err
+	}
+
 	obj, err := s.GetMemoryObject(ctx, objectID)
 	if err != nil {
 		return models.MemoryObject{}, err
@@ -144,10 +193,11 @@ func (s *Store) GetMemoryObject(ctx context.Context, objectID string) (models.Me
 	)
 	if err := s.db.QueryRowContext(ctx, `
 		SELECT object_id, type, schema_version, content, source_refs_json,
-		       confidence, classification, scope, provenance_hash, status, created_at, updated_at
+		       confidence, classification, scope, visibility, agent, workspace,
+		       importance, ttl_seconds, promoted_at, provenance_hash, status, created_at, updated_at
 		FROM memory_objects
 		WHERE object_id = ?
-	`, objectID).Scan(&obj.ObjectID, &obj.Type, &obj.SchemaVer, &obj.Content, &sourceRefsJSON, &obj.Confidence, &obj.Classification, &obj.Scope, &obj.ProvenanceHash, &obj.Status, &obj.CreatedAt, &obj.UpdatedAt); err != nil {
+	`, objectID).Scan(&obj.ObjectID, &obj.Type, &obj.SchemaVer, &obj.Content, &sourceRefsJSON, &obj.Confidence, &obj.Classification, &obj.Scope, &obj.Visibility, &obj.Agent, &obj.Workspace, &obj.Importance, &obj.TTLSeconds, &obj.PromotedAt, &obj.ProvenanceHash, &obj.Status, &obj.CreatedAt, &obj.UpdatedAt); err != nil {
 		if err == sql.ErrNoRows {
 			return models.MemoryObject{}, fmt.Errorf("memory object not found: %s", objectID)
 		}
@@ -195,10 +245,19 @@ func (s *Store) SearchMemoryObjects(ctx context.Context, q retrieve.Query) ([]ma
 		filters = append(filters, `confidence >= ?`)
 		args = append(args, q.MinConfidence)
 	}
+	if agent := strings.TrimSpace(q.Agent); agent != "" {
+		filters = append(filters, `agent = ?`)
+		args = append(args, agent)
+	}
+	if workspace := strings.TrimSpace(q.Workspace); workspace != "" {
+		filters = append(filters, `workspace = ?`)
+		args = append(args, workspace)
+	}
 
 	sqlText := `
 		SELECT object_id, type, schema_version, content, source_refs_json,
-		       confidence, classification, scope, provenance_hash, status, created_at, updated_at
+		       confidence, classification, scope, visibility, agent, workspace,
+		       importance, ttl_seconds, promoted_at, provenance_hash, status, created_at, updated_at
 		FROM memory_objects
 	`
 	if len(filters) > 0 {
@@ -225,13 +284,19 @@ func (s *Store) SearchMemoryObjects(ctx context.Context, q retrieve.Query) ([]ma
 			confidence     float64
 			classification string
 			scope          string
+			visibility     string
+			agent          string
+			workspace      string
+			importance     float64
+			ttlSeconds     int
+			promotedAt     string
 			provenanceHash string
 			status         string
 			createdAt      string
 			updatedAt      string
 			sourceRefs     []string
 		)
-		if err := rows.Scan(&objID, &typeName, &schemaVersion, &content, &sourceRefsJSON, &confidence, &classification, &scope, &provenanceHash, &status, &createdAt, &updatedAt); err != nil {
+		if err := rows.Scan(&objID, &typeName, &schemaVersion, &content, &sourceRefsJSON, &confidence, &classification, &scope, &visibility, &agent, &workspace, &importance, &ttlSeconds, &promotedAt, &provenanceHash, &status, &createdAt, &updatedAt); err != nil {
 			return nil, "", fmt.Errorf("scan memory object result: %w", err)
 		}
 		if sourceRefsJSON != "" {
@@ -256,6 +321,12 @@ func (s *Store) SearchMemoryObjects(ctx context.Context, q retrieve.Query) ([]ma
 			"confidence":       confidence,
 			"classification":   classification,
 			"scope":            scope,
+			"visibility":       visibility,
+			"agent":            agent,
+			"workspace":        workspace,
+			"importance":       importance,
+			"ttl_seconds":      ttlSeconds,
+			"promoted_at":      promotedAt,
 			"provenance_hash":  provenanceHash,
 			"status":           status,
 			"created_at":       createdAt,
@@ -286,7 +357,8 @@ func (s *Store) ListMemoryObjects(ctx context.Context, limit int) ([]models.Memo
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT object_id, type, schema_version, content, source_refs_json,
-		       confidence, classification, scope, provenance_hash, status, created_at, updated_at
+		       confidence, classification, scope, visibility, agent, workspace,
+		       importance, ttl_seconds, promoted_at, provenance_hash, status, created_at, updated_at
 		FROM memory_objects
 		ORDER BY updated_at DESC
 		LIMIT ?
@@ -300,7 +372,7 @@ func (s *Store) ListMemoryObjects(ctx context.Context, limit int) ([]models.Memo
 	for rows.Next() {
 		var obj models.MemoryObject
 		var sourceRefsJSON string
-		if err := rows.Scan(&obj.ObjectID, &obj.Type, &obj.SchemaVer, &obj.Content, &sourceRefsJSON, &obj.Confidence, &obj.Classification, &obj.Scope, &obj.ProvenanceHash, &obj.Status, &obj.CreatedAt, &obj.UpdatedAt); err != nil {
+		if err := rows.Scan(&obj.ObjectID, &obj.Type, &obj.SchemaVer, &obj.Content, &sourceRefsJSON, &obj.Confidence, &obj.Classification, &obj.Scope, &obj.Visibility, &obj.Agent, &obj.Workspace, &obj.Importance, &obj.TTLSeconds, &obj.PromotedAt, &obj.ProvenanceHash, &obj.Status, &obj.CreatedAt, &obj.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("scan memory object: %w", err)
 		}
 		if sourceRefsJSON != "" {

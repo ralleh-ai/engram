@@ -9,8 +9,23 @@ func TestValidateType(t *testing.T) {
 	if err := ValidateType("decision"); err != nil {
 		t.Fatalf("expected decision type to be valid: %v", err)
 	}
+	if err := ValidateType("conversation"); err != nil {
+		t.Fatalf("expected canonical type conversation to be valid: %v", err)
+	}
+	if err := ValidateType("project-context"); err != nil {
+		t.Fatalf("expected legacy alias project-context to be valid: %v", err)
+	}
 	if err := ValidateType("random_note"); err == nil {
 		t.Fatal("expected invalid type error")
+	}
+}
+
+func TestNormalizeType(t *testing.T) {
+	if got := NormalizeType(" workflow-pattern "); got != "workflow_pattern" {
+		t.Fatalf("expected workflow-pattern alias to normalize, got %q", got)
+	}
+	if got := NormalizeType("decision"); got != "decision" {
+		t.Fatalf("expected decision to remain unchanged, got %q", got)
 	}
 }
 
@@ -20,6 +35,15 @@ func TestValidateScope(t *testing.T) {
 	}
 	if err := ValidateScope("internet"); err == nil {
 		t.Fatal("expected invalid scope error")
+	}
+}
+
+func TestValidateVisibility(t *testing.T) {
+	if err := ValidateVisibility("workspace"); err != nil {
+		t.Fatalf("expected workspace visibility to be valid: %v", err)
+	}
+	if err := ValidateVisibility("invalid"); err == nil {
+		t.Fatal("expected invalid visibility error")
 	}
 }
 

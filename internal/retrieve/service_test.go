@@ -4,17 +4,37 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/ralleh-ai/ralleh-memory/internal/models"
 )
 
 type fakeMemorySearcher struct {
 	results    []map[string]any
 	nextCursor string
+	byID       map[string]models.MemoryObject
+	graph      GraphResponse
 }
 
 func (f fakeMemorySearcher) SearchMemoryObjects(ctx context.Context, q Query) ([]map[string]any, string, error) {
 	_ = ctx
 	_ = q
 	return f.results, f.nextCursor, nil
+}
+
+func (f fakeMemorySearcher) GetMemoryObject(ctx context.Context, objectID string) (models.MemoryObject, error) {
+	_ = ctx
+	if obj, ok := f.byID[objectID]; ok {
+		return obj, nil
+	}
+	return models.MemoryObject{}, context.Canceled
+}
+
+func (f fakeMemorySearcher) Graph(ctx context.Context, objectID string, depth, limit int) (GraphResponse, error) {
+	_ = ctx
+	_ = objectID
+	_ = depth
+	_ = limit
+	return f.graph, nil
 }
 
 type fakeSemanticSearcher struct {
@@ -121,5 +141,147 @@ func TestSearchRecordsLatency(t *testing.T) {
 	}
 	if recorder.last < 0 {
 		t.Fatalf("expected non-negative latency, got %v", recorder.last)
+	}
+}
+
+func TestRelatedPrefersGraphNeighborsWhenAvailable(t *testing.T) {
+	mem := fakeMemorySearcher{graph: GraphResponse{Nodes: []SearchResult{
+		{"object_id": "mem-1", "content": "source"},
+		{"object_id": "mem-2", "content": "neighbor"},
+	}}}
+	svc := NewService(mem, nil)
+
+	resp, err := svc.Related(context.Background(), Query{ObjectID: "mem-1", Limit: 5})
+	if err != nil {
+		t.Fatalf("related: %v", err)
+	}
+	if len(resp.Results) != 1 {
+		t.Fatalf("expected one graph neighbor, got %d", len(resp.Results))
+	}
+	if resp.Results[0]["object_id"] != "mem-2" {
+		t.Fatalf("expected mem-2 related result, got %+v", resp.Results[0])
+	}
+	if resp.Results[0]["retrieval_source"] != "memory_graph_related" {
+		t.Fatalf("expected memory_graph_related retrieval source, got %+v", resp.Results[0])
+	}
+}
+
+func TestRelatedUsesObjectContextAndExcludesSelf(t *testing.T) {
+	mem := fakeMemorySearcher{
+		results: []map[string]any{
+			{"object_id": "mem-1", "content": "original"},
+			{"object_id": "mem-2", "content": "related"},
+		},
+		byID: map[string]models.MemoryObject{
+			"mem-1": {ObjectID: "mem-1", Type: "decision", Classification: "product", Content: "Use Go", Agent: "alice", Workspace: "ws-1"},
+		},
+	}
+	svc := NewService(mem, nil)
+
+	resp, err := svc.Related(context.Background(), Query{ObjectID: "mem-1", Limit: 5})
+	if err != nil {
+		t.Fatalf("related: %v", err)
+	}
+	if len(resp.Results) != 1 {
+		t.Fatalf("expected one related result, got %d", len(resp.Results))
+	}
+	if resp.Results[0]["object_id"] != "mem-2" {
+		t.Fatalf("expected mem-2 related result, got %+v", resp.Results[0])
+	}
+	if resp.Results[0]["retrieval_source"] != "memory_related" {
+		t.Fatalf("expected memory_related retrieval source, got %+v", resp.Results[0])
+	}
+}
+
+func TestRelatedUsesGraphNeighborsWhenAvailable(t *testing.T) {
+	mem := fakeMemorySearcher{
+		graph: GraphResponse{Nodes: []map[string]any{{"object_id": "mem-1"}, {"object_id": "mem-9", "content": "via graph"}}},
+	}
+	svc := NewService(mem, nil)
+
+	resp, err := svc.Related(context.Background(), Query{ObjectID: "mem-1", Limit: 5})
+	if err != nil {
+		t.Fatalf("related: %v", err)
+	}
+	if len(resp.Results) != 1 {
+		t.Fatalf("expected one graph-related result, got %d", len(resp.Results))
+	}
+	if resp.Results[0]["retrieval_source"] != "memory_graph_related" {
+		t.Fatalf("expected memory_graph_related retrieval source, got %+v", resp.Results[0])
+	}
+}
+
+func TestGraphDelegatesToGraphStore(t *testing.T) {
+	svc := NewService(fakeMemorySearcher{graph: GraphResponse{Nodes: []map[string]any{{"object_id": "mem-1"}}}}, nil)
+	resp, err := svc.Graph(context.Background(), Query{ObjectID: "mem-1", Limit: 5}, 2)
+	if err != nil {
+		t.Fatalf("graph: %v", err)
+	}
+	if len(resp.Nodes) != 1 {
+		t.Fatalf("expected one node, got %+v", resp)
+	}
+}
+
+func TestConceptsAggregatesWithCitations(t *testing.T) {
+	svc := NewService(fakeMemorySearcher{results: []map[string]any{
+		{"object_id": "mem-1", "classification": "product", "type": "decision", "confidence": 0.9},
+		{"object_id": "mem-2", "classification": "product", "type": "concept", "confidence": 0.8},
+		{"object_id": "mem-3", "classification": "ops", "type": "concept", "confidence": 0.7},
+	}}, nil)
+
+	resp, err := svc.Concepts(context.Background(), Query{Limit: 1})
+	if err != nil {
+		t.Fatalf("concepts: %v", err)
+	}
+	if len(resp.Concepts) != 1 {
+		t.Fatalf("expected one concept in first page, got %d", len(resp.Concepts))
+	}
+	if resp.Concepts[0]["concept"] != "product" {
+		t.Fatalf("expected top concept product, got %+v", resp.Concepts[0])
+	}
+	if resp.NextCursor == "" {
+		t.Fatalf("expected next cursor for concepts pagination")
+	}
+	if _, ok := resp.Concepts[0]["citations"].([]map[string]any); !ok {
+		t.Fatalf("expected citations on concept result, got %T", resp.Concepts[0]["citations"])
+	}
+}
+
+func TestGraphRequiresObjectID(t *testing.T) {
+	svc := NewService(fakeMemorySearcher{}, nil)
+	_, err := svc.Graph(context.Background(), Query{}, 1)
+	if err == nil {
+		t.Fatal("expected object_id validation error")
+	}
+}
+
+func TestTimelineCombinesMemoryAndEvents(t *testing.T) {
+	svc := NewService(
+		fakeMemorySearcher{results: []map[string]any{{
+			"object_id":  "mem-1",
+			"updated_at": "2026-05-24T10:00:00Z",
+			"content":    "memory item",
+			"citations":  []map[string]any{{"kind": "memory_object", "path": "memory_objects/mem-1"}},
+		}}},
+		fakeEventSearcher{results: []map[string]any{{
+			"event_id":       "evt-1",
+			"event_type":     "task.completed",
+			"environment_id": "env",
+			"occurred_at":    "2026-05-24T11:00:00Z",
+		}}},
+	)
+
+	resp, err := svc.Timeline(context.Background(), Query{Text: "task", Limit: 5, IncludeEvents: true}, "desc")
+	if err != nil {
+		t.Fatalf("timeline: %v", err)
+	}
+	if len(resp.Entries) != 2 {
+		t.Fatalf("expected two timeline entries, got %d", len(resp.Entries))
+	}
+	if resp.Entries[0]["kind"] != "event" {
+		t.Fatalf("expected event first by desc timestamp, got %+v", resp.Entries[0])
+	}
+	if _, ok := resp.Entries[0]["citations"]; !ok {
+		t.Fatalf("expected event citations in timeline")
 	}
 }

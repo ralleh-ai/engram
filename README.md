@@ -58,19 +58,33 @@ In practice, this means OpenClaw agents can remember project decisions, user pre
 
 ## Binaries
 - `engramd`: local daemon/service (ingest, curation, retrieval, governance, quality)
-- `engramctl`: operator CLI (status, migrate, quality, report, retention, compact, reindex, backup, restore, health, ingest, curate, search, get, correct, deprecate, history)
+- `engramctl`: operator CLI (status, stats, doctor, repair, promote, migrate, quality, report, retention, compact, reindex/rebuild-index, backup, restore, health, ingest, curate, search, get, correct, deprecate, history)
 
 ## Quick start
 
-### Docker + Qdrant development path
+### Docker Compose path (canonical)
 
-The fastest way to try Ralleh Memory with semantic retrieval is Docker Compose:
+Docker Compose is the canonical runtime path for ENGRAM deployments:
 
 ```bash
 docker compose up --build
 ```
 
 This starts Ralleh Memory plus Qdrant and stores local runtime data under `./data/`.
+
+### systemd path (derived from container runtime)
+
+Use the provided systemd unit to supervise the same Docker Compose stack:
+
+```bash
+sudo cp deploy/systemd/engramd.env.example /etc/default/engramd
+sudoedit /etc/default/engramd   # set ENGRAM_COMPOSE_DIR
+sudo cp deploy/systemd/engramd.service /etc/systemd/system/engramd.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now engramd
+```
+
+This keeps systemd and direct operations on the exact same `docker compose` runtime path.
 
 ### Local binary path
 
@@ -81,6 +95,10 @@ make build
 ./bin/engramctl migrate --config ./engram.yaml
 ./bin/engramctl status --config ./engram.yaml
 ./bin/engramctl health --config ./engram.yaml
+./bin/engramctl stats --config ./engram.yaml
+./bin/engramctl doctor --config ./engram.yaml
+./bin/engramctl repair --config ./engram.yaml --reindex=false
+./bin/engramctl promote --config ./engram.yaml --limit=500 --min-score=0.55
 ./bin/engramctl reindex --config ./engram.yaml
 ./bin/engramctl report --config ./engram.yaml
 ./bin/engramctl retention --config ./engram.yaml
@@ -400,6 +418,7 @@ This foundation is aligned with `engram-go-service-blueprint-v1.md` and now incl
 - CLI status/migrate/quality/retention commands (event + memory counts, freshness, correction/deprecation rates, retention/compaction candidates)
 - API-backed CLI commands for health, ingest, curate, search, get, correct, deprecate, and history
 - operator reindex command to rebuild Qdrant vectors from SQLite memory objects
+- JSON schemas for MCP/API contracts under `schemas/` (`memory.json`, `citation.json`, `summary.json`, `concept.json`, `relationship.json`, `graph.json`)
 - backup/restore commands for SQLite operational recovery
 - systemd unit, install script, release script, and operator runbook
 - worker runtime durability tables (`worker_jobs`, `worker_checkpoints`) with idempotent enqueue semantics

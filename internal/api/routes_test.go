@@ -97,6 +97,23 @@ func TestMemoryAPIIntegrationLifecycle(t *testing.T) {
 		t.Fatalf("unexpected curated memory: %+v", memory)
 	}
 
+	curatePayload2 := map[string]any{
+		"object_id":      "mem-api-2",
+		"type":           "decision",
+		"content":        "HTTP lifecycle tests should include recall endpoints",
+		"source_refs":    []string{"spec:api-integration"},
+		"confidence":     0.82,
+		"classification": "product",
+		"agent":          "api-agent",
+		"workspace":      "api-workspace",
+		"envelope": map[string]any{
+			"actor_id":    "api-test",
+			"mutation_id": "mut-api-1b",
+			"signature":   "sig-api-1b",
+		},
+	}
+	doJSON(t, client, http.MethodPost, ts.server.URL+"/v1/memory/curate", curatePayload2, http.StatusAccepted)
+
 	correctPayload := map[string]any{
 		"content":     "ENGRAM API supports HTTP lifecycle integration tests",
 		"reason":      "Clarify API integration coverage",
@@ -124,6 +141,104 @@ func TestMemoryAPIIntegrationLifecycle(t *testing.T) {
 	if got := int(searchResp["count"].(float64)); got < 1 {
 		t.Fatalf("expected at least one search result, got %+v", searchResp)
 	}
+	searchFilters := mapValue(t, searchResp, "filters")
+	if _, ok := searchFilters["agent"]; !ok {
+		t.Fatalf("expected agent filter echo in search response, got %+v", searchFilters)
+	}
+
+	recallResp := doJSON(t, client, http.MethodGet, ts.server.URL+"/v1/memory/recall?q=HTTP&agent=api-agent&workspace=api-workspace&min_confidence=0.8", nil, http.StatusOK)
+	if got := int(recallResp["count"].(float64)); got != 1 {
+		t.Fatalf("expected exactly one recall result with filters, got %+v", recallResp)
+	}
+	recallResults, ok := recallResp["results"].([]any)
+	if !ok || len(recallResults) != 1 {
+		t.Fatalf("expected one recall result payload, got %+v", recallResp)
+	}
+	recallResult, ok := recallResults[0].(map[string]any)
+	if !ok {
+		t.Fatalf("expected recall result map, got %T", recallResults[0])
+	}
+	if _, ok := recallResult["citations"]; !ok {
+		t.Fatalf("expected recall citations, got %+v", recallResult)
+	}
+
+	relPayload := map[string]any{
+		"object_id":      "mem-rel-1",
+		"type":           "relationship",
+		"schema_version": "v1",
+		"content":        `{"source_id":"mem-api-1","relation":"RELATES_TO","target_id":"mem-api-2","confidence":0.92}`,
+		"source_refs":    []string{"spec:api-integration"},
+		"confidence":     0.92,
+		"classification": "general",
+		"scope":          "local",
+		"visibility":     "workspace",
+		"agent":          "api-agent",
+		"workspace":      "api-workspace",
+		"envelope": map[string]any{
+			"actor_id":    "api-test",
+			"mutation_id": "mut-api-rel-1",
+			"signature":   "sig-api-rel-1",
+		},
+	}
+	doJSON(t, client, http.MethodPost, ts.server.URL+"/v1/memory/curate", relPayload, http.StatusAccepted)
+
+	graphResp := doJSON(t, client, http.MethodGet, ts.server.URL+"/v1/memory/graph/mem-api-1?depth=1&limit=10", nil, http.StatusOK)
+	graphCounts := mapValue(t, graphResp, "count")
+	if got := int(graphCounts["edges"].(float64)); got < 1 {
+		t.Fatalf("expected graph edges, got %+v", graphResp)
+	}
+	graphResp2 := doJSON(t, client, http.MethodGet, ts.server.URL+"/v1/memory/graph?object_id=mem-api-1&depth=1", nil, http.StatusOK)
+	if graphResp2["object_id"] != "mem-api-1" {
+		t.Fatalf("expected object_id=mem-api-1 in graph query response, got %+v", graphResp2)
+	}
+
+	relatedResp := doJSON(t, client, http.MethodGet, ts.server.URL+"/v1/memory/related?object_id=mem-api-1&limit=5", nil, http.StatusOK)
+	if got := int(relatedResp["count"].(float64)); got < 1 {
+		t.Fatalf("expected related results, got %+v", relatedResp)
+	}
+	relatedResults, ok := relatedResp["results"].([]any)
+	if !ok || len(relatedResults) == 0 {
+		t.Fatalf("expected related results array, got %+v", relatedResp)
+	}
+	firstRelated, ok := relatedResults[0].(map[string]any)
+	if !ok {
+		t.Fatalf("expected related result map, got %T", relatedResults[0])
+	}
+	if firstRelated["retrieval_source"] != "memory_graph_related" {
+		t.Fatalf("expected memory_graph_related retrieval source, got %+v", firstRelated)
+	}
+
+	conceptsResp := doJSON(t, client, http.MethodGet, ts.server.URL+"/v1/memory/concepts?limit=10", nil, http.StatusOK)
+	if got := int(conceptsResp["count"].(float64)); got < 1 {
+		t.Fatalf("expected at least one concept, got %+v", conceptsResp)
+	}
+	concepts, ok := conceptsResp["concepts"].([]any)
+	if !ok || len(concepts) == 0 {
+		t.Fatalf("expected concepts array, got %+v", conceptsResp)
+	}
+	concept0, ok := concepts[0].(map[string]any)
+	if !ok {
+		t.Fatalf("expected concept map, got %T", concepts[0])
+	}
+	if _, ok := concept0["citations"]; !ok {
+		t.Fatalf("expected concept citations, got %+v", concept0)
+	}
+
+	timelineResp := doJSON(t, client, http.MethodGet, ts.server.URL+"/v1/memory/timeline?q=HTTP&include_events=true&limit=5", nil, http.StatusOK)
+	if got := int(timelineResp["count"].(float64)); got < 1 {
+		t.Fatalf("expected timeline entries, got %+v", timelineResp)
+	}
+	entries, ok := timelineResp["entries"].([]any)
+	if !ok || len(entries) == 0 {
+		t.Fatalf("expected timeline entries array, got %+v", timelineResp)
+	}
+	entry0, ok := entries[0].(map[string]any)
+	if !ok {
+		t.Fatalf("expected timeline entry map, got %T", entries[0])
+	}
+	if _, ok := entry0["citations"]; !ok {
+		t.Fatalf("expected timeline citations, got %+v", entry0)
+	}
 
 	historyResp := doJSON(t, client, http.MethodGet, ts.server.URL+"/v1/memory/mem-api-1/history?action=corrected", nil, http.StatusOK)
 	if got := int(historyResp["count"].(float64)); got != 1 {
@@ -135,8 +250,8 @@ func TestMemoryAPIIntegrationLifecycle(t *testing.T) {
 	if got := int(metrics["event_count"].(float64)); got != 1 {
 		t.Fatalf("expected event_count=1, got %+v", metrics)
 	}
-	if got := int(metrics["memory_object_count"].(float64)); got != 1 {
-		t.Fatalf("expected memory_object_count=1, got %+v", metrics)
+	if got := int(metrics["memory_object_count"].(float64)); got != 3 {
+		t.Fatalf("expected memory_object_count=3, got %+v", metrics)
 	}
 	if got := int(metrics["correction_count"].(float64)); got != 1 {
 		t.Fatalf("expected correction_count=1, got %+v", metrics)
@@ -180,6 +295,107 @@ func TestMemoryAPIRateLimiter(t *testing.T) {
 
 	doRawWithHeaders(t, client, http.MethodGet, ts.URL+"/v1/memory/search?q=test", nil, headers, http.StatusOK)
 	doRawWithHeaders(t, client, http.MethodGet, ts.URL+"/v1/memory/search?q=test", nil, headers, http.StatusTooManyRequests)
+}
+
+func TestMemoryAPIIntegrationAgentIsolationSharedWorkspaceMatrix(t *testing.T) {
+	ts := newAPITestServer(t)
+	client := ts.server.Client()
+
+	seed := []map[string]any{
+		{
+			"object_id":      "mem-matrix-a1",
+			"type":           "decision",
+			"content":        "OpenClaw agent-a remembers shared workspace deployment constraints",
+			"source_refs":    []string{"spec:matrix"},
+			"confidence":     0.91,
+			"classification": "operations",
+			"agent":          "agent-a",
+			"workspace":      "shared-ws",
+			"envelope": map[string]any{
+				"actor_id":    "matrix-test",
+				"mutation_id": "mut-matrix-a1",
+				"signature":   "sig-matrix-a1",
+			},
+		},
+		{
+			"object_id":      "mem-matrix-b1",
+			"type":           "decision",
+			"content":        "OpenClaw agent-b remembers shared workspace deployment constraints",
+			"source_refs":    []string{"spec:matrix"},
+			"confidence":     0.9,
+			"classification": "operations",
+			"agent":          "agent-b",
+			"workspace":      "shared-ws",
+			"envelope": map[string]any{
+				"actor_id":    "matrix-test",
+				"mutation_id": "mut-matrix-b1",
+				"signature":   "sig-matrix-b1",
+			},
+		},
+		{
+			"object_id":      "mem-matrix-a2",
+			"type":           "decision",
+			"content":        "OpenClaw agent-a private workspace-only recall note",
+			"source_refs":    []string{"spec:matrix"},
+			"confidence":     0.89,
+			"classification": "operations",
+			"agent":          "agent-a",
+			"workspace":      "agent-a-private",
+			"envelope": map[string]any{
+				"actor_id":    "matrix-test",
+				"mutation_id": "mut-matrix-a2",
+				"signature":   "sig-matrix-a2",
+			},
+		},
+	}
+	for _, payload := range seed {
+		doJSON(t, client, http.MethodPost, ts.server.URL+"/v1/memory/curate", payload, http.StatusAccepted)
+	}
+
+	agentARecall := doJSON(t, client, http.MethodGet, ts.server.URL+"/v1/memory/recall?q=OpenClaw&agent=agent-a&workspace=shared-ws&min_confidence=0.8", nil, http.StatusOK)
+	if got := int(agentARecall["count"].(float64)); got != 1 {
+		t.Fatalf("expected one shared workspace result for agent-a, got %+v", agentARecall)
+	}
+
+	sharedOnlyRecall := doJSON(t, client, http.MethodGet, ts.server.URL+"/v1/memory/recall?q=OpenClaw&workspace=shared-ws&min_confidence=0.8", nil, http.StatusOK)
+	if got := int(sharedOnlyRecall["count"].(float64)); got != 2 {
+		t.Fatalf("expected two shared workspace results without agent filter, got %+v", sharedOnlyRecall)
+	}
+
+	privateRecall := doJSON(t, client, http.MethodGet, ts.server.URL+"/v1/memory/recall?q=private&agent=agent-a&workspace=agent-a-private&min_confidence=0.8", nil, http.StatusOK)
+	if got := int(privateRecall["count"].(float64)); got != 1 {
+		t.Fatalf("expected one private workspace result, got %+v", privateRecall)
+	}
+
+	relPayload := map[string]any{
+		"object_id":      "mem-matrix-rel-1",
+		"type":           "relationship",
+		"schema_version": "v1",
+		"content":        `{"source_id":"mem-matrix-a1","relation":"RELATES_TO","target_id":"mem-matrix-b1","confidence":0.93}`,
+		"source_refs":    []string{"spec:matrix"},
+		"confidence":     0.93,
+		"classification": "general",
+		"scope":          "local",
+		"visibility":     "workspace",
+		"workspace":      "shared-ws",
+		"envelope": map[string]any{
+			"actor_id":    "matrix-test",
+			"mutation_id": "mut-matrix-rel-1",
+			"signature":   "sig-matrix-rel-1",
+		},
+	}
+	doJSON(t, client, http.MethodPost, ts.server.URL+"/v1/memory/curate", relPayload, http.StatusAccepted)
+
+	graphResp := doJSON(t, client, http.MethodGet, ts.server.URL+"/v1/memory/graph/mem-matrix-a1?depth=1&limit=10", nil, http.StatusOK)
+	graphCounts := mapValue(t, graphResp, "count")
+	if got := int(graphCounts["edges"].(float64)); got < 1 {
+		t.Fatalf("expected graph edge in matrix test, got %+v", graphResp)
+	}
+
+	conceptsResp := doJSON(t, client, http.MethodGet, ts.server.URL+"/v1/memory/concepts?limit=5", nil, http.StatusOK)
+	if got := int(conceptsResp["count"].(float64)); got < 1 {
+		t.Fatalf("expected concepts in matrix test, got %+v", conceptsResp)
+	}
 }
 
 func TestMemoryAPIAuthAndBodyLimit(t *testing.T) {
@@ -251,6 +467,75 @@ func TestMemoryAPIIntegrationValidation(t *testing.T) {
 		"reason":  "Envelope is intentionally absent",
 	}
 	doJSON(t, client, http.MethodPost, ts.server.URL+"/v1/memory/missing/correct", badCorrection, http.StatusBadRequest)
+}
+
+func TestMemoryAPIGovernanceEnvelopeParity(t *testing.T) {
+	ts := newAPITestServer(t)
+	client := ts.server.Client()
+
+	curatePayload := map[string]any{
+		"object_id":   "mem-govern-1",
+		"type":        "conversation",
+		"content":     "Captured onboarding discussion outcomes",
+		"source_refs": []string{"chat:onboarding"},
+		"confidence":  0.72,
+	}
+	doJSON(t, client, http.MethodPost, ts.server.URL+"/v1/memory/curate", curatePayload, http.StatusAccepted)
+
+	correctPayload := map[string]any{
+		"content": "Captured onboarding discussion outcomes and follow-up actions",
+		"reason":  "Add the missing follow-up actions from the same discussion",
+		"envelope": map[string]any{
+			"actor_id":    "api-govern-test",
+			"mutation_id": "mut-govern-2",
+			"signature":   "sig-govern-2",
+		},
+	}
+	doJSON(t, client, http.MethodPost, ts.server.URL+"/v1/memory/mem-govern-1/correct", correctPayload, http.StatusOK)
+
+	deprecatePayload := map[string]any{
+		"reason": "Superseded by a structured summary memory entry",
+		"envelope": map[string]any{
+			"actor_id":    "api-govern-test",
+			"mutation_id": "mut-govern-3",
+			"signature":   "sig-govern-3",
+		},
+	}
+	doJSON(t, client, http.MethodPost, ts.server.URL+"/v1/memory/mem-govern-1/deprecate", deprecatePayload, http.StatusOK)
+
+	historyResp := doJSON(t, client, http.MethodGet, ts.server.URL+"/v1/memory/mem-govern-1/history", nil, http.StatusOK)
+	events, ok := historyResp["events"].([]any)
+	if !ok || len(events) != 3 {
+		t.Fatalf("expected 3 history events, got %+v", historyResp)
+	}
+
+	byAction := map[string]map[string]any{}
+	for _, raw := range events {
+		ev, ok := raw.(map[string]any)
+		if !ok {
+			t.Fatalf("expected history event object, got %T", raw)
+		}
+		action, _ := ev["action"].(string)
+		byAction[action] = ev
+	}
+
+	curated := byAction["curated"]
+	if curated["actor_id"] != "system" {
+		t.Fatalf("expected curated actor_id system default, got %+v", curated)
+	}
+	if curated["signature"] != "unsigned" {
+		t.Fatalf("expected curated signature unsigned default, got %+v", curated)
+	}
+
+	corrected := byAction["corrected"]
+	if corrected["actor_id"] != "api-govern-test" || corrected["mutation_id"] != "mut-govern-2" || corrected["signature"] != "sig-govern-2" {
+		t.Fatalf("expected corrected governance envelope fields, got %+v", corrected)
+	}
+
+	deprecated := byAction["deprecated"]
+	if deprecated["actor_id"] != "api-govern-test" || deprecated["mutation_id"] != "mut-govern-3" || deprecated["signature"] != "sig-govern-3" {
+		t.Fatalf("expected deprecated governance envelope fields, got %+v", deprecated)
+	}
 }
 
 func doJSON(t *testing.T, client *http.Client, method, url string, body any, wantStatus int) map[string]any {

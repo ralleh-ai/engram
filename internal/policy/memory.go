@@ -6,14 +6,29 @@ import (
 )
 
 var allowedTypes = map[string]struct{}{
+	"conversation":     {},
 	"fact":             {},
 	"preference":       {},
 	"decision":         {},
+	"procedure":        {},
+	"artifact":         {},
+	"goal":             {},
+	"correction":       {},
+	"summary":          {},
+	"relationship":     {},
+	"concept":          {},
 	"project_context":  {},
 	"contact_context":  {},
 	"workflow_pattern": {},
 	"lesson":           {},
 	"report_insight":   {},
+}
+
+var legacyTypeAliases = map[string]string{
+	"project-context":  "project_context",
+	"contact-context":  "contact_context",
+	"workflow-pattern": "workflow_pattern",
+	"report-insight":   "report_insight",
 }
 
 var allowedScopes = map[string]struct{}{
@@ -22,6 +37,13 @@ var allowedScopes = map[string]struct{}{
 	"project": {},
 	"client":  {},
 	"global":  {},
+}
+
+var allowedVisibility = map[string]struct{}{
+	"public":    {},
+	"workspace": {},
+	"agent":     {},
+	"private":   {},
 }
 
 var allowedClassifications = map[string]struct{}{
@@ -43,7 +65,7 @@ var allowedSourceRefPrefixes = []string{
 }
 
 func ValidateType(typeName string) error {
-	t := strings.TrimSpace(strings.ToLower(typeName))
+	t := NormalizeType(typeName)
 	if t == "" {
 		return fmt.Errorf("type is required")
 	}
@@ -53,6 +75,14 @@ func ValidateType(typeName string) error {
 	return nil
 }
 
+func NormalizeType(typeName string) string {
+	t := strings.TrimSpace(strings.ToLower(typeName))
+	if canonical, ok := legacyTypeAliases[t]; ok {
+		return canonical
+	}
+	return t
+}
+
 func ValidateScope(scope string) error {
 	s := strings.TrimSpace(strings.ToLower(scope))
 	if s == "" {
@@ -60,6 +90,17 @@ func ValidateScope(scope string) error {
 	}
 	if _, ok := allowedScopes[s]; !ok {
 		return fmt.Errorf("scope is not allowed: %s", scope)
+	}
+	return nil
+}
+
+func ValidateVisibility(visibility string) error {
+	v := strings.TrimSpace(strings.ToLower(visibility))
+	if v == "" {
+		return fmt.Errorf("visibility is required")
+	}
+	if _, ok := allowedVisibility[v]; !ok {
+		return fmt.Errorf("visibility is not allowed: %s", visibility)
 	}
 	return nil
 }

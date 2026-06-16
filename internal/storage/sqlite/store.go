@@ -61,6 +61,17 @@ func (s *Store) Ping(ctx context.Context) error {
 	return s.db.PingContext(ctx)
 }
 
+func (s *Store) IntegrityCheck(ctx context.Context) (string, error) {
+	if s == nil || s.db == nil {
+		return "", fmt.Errorf("sqlite store is not initialized")
+	}
+	var result string
+	if err := s.db.QueryRowContext(ctx, `PRAGMA quick_check(1)`).Scan(&result); err != nil {
+		return "", fmt.Errorf("sqlite integrity check: %w", err)
+	}
+	return strings.TrimSpace(result), nil
+}
+
 func (s *Store) InsertEvent(ctx context.Context, env events.Envelope) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("sqlite store is not initialized")

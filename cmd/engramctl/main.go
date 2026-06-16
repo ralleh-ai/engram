@@ -13,16 +13,21 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ralleh-ai/ralleh-memory/internal/config"
+	"github.com/ralleh-ai/ralleh-memory/internal/dream"
 	"github.com/ralleh-ai/ralleh-memory/internal/embedding"
 	"github.com/ralleh-ai/ralleh-memory/internal/events"
 	"github.com/ralleh-ai/ralleh-memory/internal/index"
 	"github.com/ralleh-ai/ralleh-memory/internal/models"
+	"github.com/ralleh-ai/ralleh-memory/internal/promotion"
 	"github.com/ralleh-ai/ralleh-memory/internal/quality"
 	"github.com/ralleh-ai/ralleh-memory/internal/retention"
+	"github.com/ralleh-ai/ralleh-memory/internal/retrieve"
 	qdrantstore "github.com/ralleh-ai/ralleh-memory/internal/storage/qdrant"
+	redisstore "github.com/ralleh-ai/ralleh-memory/internal/storage/redis"
 	sqlitestore "github.com/ralleh-ai/ralleh-memory/internal/storage/sqlite"
 	"github.com/ralleh-ai/ralleh-memory/pkg/contracts"
 )
@@ -38,9 +43,22 @@ func main() {
 	configPath := fs.String("config", "./configs/example.yaml", "path to config file")
 
 	switch cmd {
-	case "status", "migrate", "quality", "report", "reindex":
+	case "status", "stats", "migrate", "quality", "report", "reindex", "rebuild-index":
 		_ = fs.Parse(os.Args[2:])
 		runLocalCommand(cmd, *configPath)
+	case "promote":
+		limit := fs.Int("limit", 500, "maximum memory objects to evaluate")
+		minScore := fs.Float64("min-score", 0.55, "minimum promotion score to queue candidate")
+		_ = fs.Parse(os.Args[2:])
+		runPromoteCandidates(*configPath, *limit, *minScore)
+	case "dream":
+		limit := fs.Int("limit", 500, "maximum memory objects to scan")
+		clusterMinSize := fs.Int("cluster-min-size", 2, "minimum cluster size to synthesize summary/concept memories")
+		staleDays := fs.Int("stale-days", 45, "age threshold for retiring stale low-signal accepted memories")
+		applyRetirement := fs.Bool("apply-retirement", true, "deprecate stale low-signal memories during the cycle")
+		enqueue := fs.Bool("enqueue", false, "enqueue a deterministic dream_cycle worker job instead of running inline")
+		_ = fs.Parse(os.Args[2:])
+		runDreamCycle(*configPath, *limit, *clusterMinSize, *staleDays, *applyRetirement, *enqueue)
 	case "retention", "compact":
 		apply := fs.Bool("apply", false, "apply safe retention cleanup; default is report-only")
 		eventDays := fs.Int("event-retention-days", 0, "override raw event retention days")
@@ -97,6 +115,13 @@ func main() {
 	case "health":
 		_ = fs.Parse(os.Args[2:])
 		runAPICommand(*configPath, http.MethodGet, "/v1/health", nil)
+	case "doctor":
+		_ = fs.Parse(os.Args[2:])
+		runDoctor(*configPath)
+	case "repair":
+		reindex := fs.Bool("reindex", false, "reindex memory objects into vector store as part of repair")
+		_ = fs.Parse(os.Args[2:])
+		runRepair(*configPath, *reindex)
 	case "ingest":
 		body := addBodyFlags(fs)
 		_ = fs.Parse(os.Args[2:])
@@ -168,13 +193,29 @@ func main() {
 			path += "?" + encoded
 		}
 		runAPICommand(*configPath, http.MethodGet, path, nil)
+	case "graph":
+		id := fs.String("id", "", "memory object id")
+		depth := fs.String("depth", "", "graph traversal depth")
+		limit := fs.String("limit", "", "maximum edges/nodes to return")
+		_ = fs.Parse(os.Args[2:])
+		if strings.TrimSpace(*id) == "" {
+			log.Fatal("--id is required")
+		}
+		values := url.Values{}
+		addQuery(values, "depth", *depth)
+		addQuery(values, "limit", *limit)
+		path := "/v1/memory/graph/" + url.PathEscape(strings.TrimSpace(*id))
+		if encoded := values.Encode(); encoded != "" {
+			path += "?" + encoded
+		}
+		runAPICommand(*configPath, http.MethodGet, path, nil)
 	default:
 		log.Fatalf("unknown command: %s", cmd)
 	}
 }
 
 func usage() {
-	fmt.Println("usage: engramctl <init|status|migrate|quality|report|retention|compact|reindex|export|import|backup|restore|health|ingest|curate|search|get|correct|deprecate|history> [--config path]")
+	fmt.Println("usage: engramctl <init|status|stats|doctor|repair|promote|dream|migrate|quality|report|retention|compact|reindex|rebuild-index|export|import|backup|restore|health|ingest|curate|search|get|correct|deprecate|history|graph> [--config path]")
 }
 
 const portableVersion = "engram.portable.v1"
@@ -185,6 +226,12 @@ type portableRecord struct {
 	Event    *events.Envelope            `json:"event,omitempty"`
 	Memory   *models.MemoryObject        `json:"memory,omitempty"`
 	Envelope *contracts.MutationEnvelope `json:"envelope,omitempty"`
+}
+
+type doctorCheck struct {
+	Name    string `json:"name"`
+	Status  string `json:"status"`
+	Message string `json:"message"`
 }
 
 type initOptions struct {
@@ -316,6 +363,11 @@ func runLocalCommand(cmd, configPath string) {
 			log.Fatalf("count memory objects: %v", err)
 		}
 		fmt.Printf("engramctl status OK\nserver=%s:%d sqlite=%s\nevent_count=%d\nmemory_object_count=%d\n", cfg.Server.Bind, cfg.Server.Port, cfg.Storage.SQLitePath, eventCount, memoryCount)
+	case "stats":
+		if err := store.ApplyMigrations(); err != nil {
+			log.Fatalf("migrations: %v", err)
+		}
+		runStats(cfg, store)
 	case "migrate":
 		if err := store.ApplyMigrations(); err != nil {
 			log.Fatalf("migrations: %v", err)
@@ -341,7 +393,7 @@ func runLocalCommand(cmd, configPath string) {
 			log.Fatalf("quality report: %v", err)
 		}
 		writePrettyJSON(report)
-	case "reindex":
+	case "reindex", "rebuild-index":
 		runReindex(cfg, store)
 	}
 }
@@ -645,6 +697,380 @@ func runReindex(cfg config.Config, store *sqlitestore.Store) {
 		}
 	}
 	writePrettyJSON(map[string]any{"status": "ok", "indexed_count": len(objects), "collection": cfg.Storage.QdrantCollection})
+}
+
+func runStats(cfg config.Config, store *sqlitestore.Store) {
+	metrics, err := quality.NewService(store).Metrics(context.Background())
+	if err != nil {
+		log.Fatalf("quality metrics: %v", err)
+	}
+
+	sqlitePath := strings.TrimSpace(cfg.Storage.SQLitePath)
+	var sqliteSize int64
+	if info, err := os.Stat(sqlitePath); err == nil {
+		sqliteSize = info.Size()
+	}
+
+	promotionQueued, _ := store.PromotionCandidateCount(context.Background(), "queued")
+	promotionTotal, _ := store.PromotionCandidateCount(context.Background(), "")
+
+	stats := map[string]any{
+		"status":  "ok",
+		"server":  fmt.Sprintf("%s:%d", cfg.Server.Bind, cfg.Server.Port),
+		"sqlite":  map[string]any{"path": sqlitePath, "size_bytes": sqliteSize},
+		"qdrant":  map[string]any{"configured": strings.TrimSpace(cfg.Storage.QdrantURL) != "", "url": cfg.Storage.QdrantURL, "collection": cfg.Storage.QdrantCollection},
+		"metrics": metrics,
+		"promotion": map[string]any{
+			"candidates_total":  promotionTotal,
+			"candidates_queued": promotionQueued,
+		},
+	}
+	writePrettyJSON(stats)
+}
+
+func runPromoteCandidates(configPath string, limit int, minScore float64) {
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		log.Fatalf("load config: %v", err)
+	}
+	store, err := sqlitestore.New(cfg.Storage.SQLitePath)
+	if err != nil {
+		log.Fatalf("init sqlite store: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+	if err := store.ApplyMigrations(); err != nil {
+		log.Fatalf("migrations: %v", err)
+	}
+	if limit <= 0 || limit > 10000 {
+		limit = 500
+	}
+	if minScore < 0 {
+		minScore = 0
+	}
+	if minScore > 1 {
+		minScore = 1
+	}
+
+	objects, err := store.ListMemoryObjects(context.Background(), limit)
+	if err != nil {
+		log.Fatalf("list memory objects: %v", err)
+	}
+	svc := promotion.NewService(store)
+	queued := 0
+	evaluated := 0
+	items := make([]map[string]any, 0, len(objects))
+	for _, obj := range objects {
+		evaluated++
+		score, reasons := promotion.Score(obj)
+		queuedNow := false
+		if score >= minScore {
+			if _, _, didQueue, err := svc.Consider(context.Background(), obj); err != nil {
+				log.Fatalf("queue promotion candidate (%s): %v", obj.ObjectID, err)
+			} else if didQueue {
+				queued++
+				queuedNow = true
+			}
+		}
+		items = append(items, map[string]any{
+			"object_id": obj.ObjectID,
+			"type":      obj.Type,
+			"score":     score,
+			"queued":    queuedNow,
+			"reasons":   reasons,
+		})
+	}
+
+	writePrettyJSON(map[string]any{
+		"status":       "ok",
+		"service":      "engramctl promote",
+		"evaluated":    evaluated,
+		"queued":       queued,
+		"min_score":    minScore,
+		"sample_limit": limit,
+		"results":      items,
+	})
+}
+
+func runDreamCycle(configPath string, limit, clusterMinSize, staleDays int, applyRetirement, enqueue bool) {
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		log.Fatalf("load config: %v", err)
+	}
+	store, err := sqlitestore.New(cfg.Storage.SQLitePath)
+	if err != nil {
+		log.Fatalf("init sqlite store: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+	if err := store.ApplyMigrations(); err != nil {
+		log.Fatalf("migrations: %v", err)
+	}
+
+	if limit <= 0 || limit > 2000 {
+		limit = 500
+	}
+	if clusterMinSize <= 0 {
+		clusterMinSize = 2
+	}
+	if staleDays <= 0 {
+		staleDays = 45
+	}
+	opts := dream.Options{Limit: limit, ClusterMinSize: clusterMinSize, StaleDays: staleDays, ApplyRetirement: applyRetirement}
+
+	if enqueue {
+		idempotencyKey := fmt.Sprintf("dream-cycle-%d-%d-%d-%t", limit, clusterMinSize, staleDays, applyRetirement)
+		jobID, err := store.EnqueueWorkerJob(context.Background(), dream.JobTypeCycle, map[string]any{
+			"limit":            limit,
+			"cluster_min_size": clusterMinSize,
+			"stale_days":       staleDays,
+			"apply_retirement": applyRetirement,
+		}, idempotencyKey, 3)
+		if err != nil {
+			log.Fatalf("enqueue dream cycle: %v", err)
+		}
+		writePrettyJSON(map[string]any{
+			"status":          "ok",
+			"service":         "engramctl dream",
+			"mode":            "enqueued",
+			"job_type":        dream.JobTypeCycle,
+			"job_id":          jobID,
+			"idempotency_key": idempotencyKey,
+			"options":         opts,
+		})
+		return
+	}
+
+	var indexSvc *index.Service
+	if strings.TrimSpace(cfg.Storage.QdrantURL) != "" {
+		qdrantClient, err := qdrantstore.New(cfg.Storage.QdrantURL, cfg.Storage.QdrantCollection)
+		if err == nil {
+			indexSvc = index.NewService(qdrantClient, embedding.NewHashProvider(embedding.HashVectorSize), embedding.HashVectorSize)
+			if err := indexSvc.Ensure(context.Background()); err != nil {
+				log.Fatalf("ensure qdrant collection: %v", err)
+			}
+		} else {
+			log.Fatalf("init qdrant client: %v", err)
+		}
+	}
+
+	report, err := dream.NewService(store, indexSvc).RunCycle(context.Background(), opts)
+	if err != nil {
+		log.Fatalf("dream cycle: %v", err)
+	}
+	writePrettyJSON(map[string]any{
+		"status":  "ok",
+		"service": "engramctl dream",
+		"mode":    "inline",
+		"report":  report,
+	})
+}
+
+func runDoctor(configPath string) {
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		log.Fatalf("load config: %v", err)
+	}
+
+	checks := make([]doctorCheck, 0, 12)
+	addCheck := func(name, status, message string) {
+		checks = append(checks, doctorCheck{Name: name, Status: status, Message: message})
+	}
+
+	store, err := sqlitestore.New(cfg.Storage.SQLitePath)
+	if err != nil {
+		addCheck("database reachable", "fail", err.Error())
+		writeDoctorSummary(cfg, checks)
+		return
+	}
+	defer func() { _ = store.Close() }()
+
+	ctx := context.Background()
+	if err := store.Ping(ctx); err != nil {
+		addCheck("database reachable", "fail", err.Error())
+	} else {
+		addCheck("database reachable", "pass", "sqlite ping OK")
+	}
+
+	if err := store.ApplyMigrations(); err != nil {
+		addCheck("migrations current", "fail", err.Error())
+	} else {
+		addCheck("migrations current", "pass", "migrations applied")
+	}
+
+	if result, err := store.IntegrityCheck(ctx); err != nil {
+		addCheck("sqlite integrity", "fail", err.Error())
+	} else if strings.EqualFold(result, "ok") {
+		addCheck("sqlite integrity", "pass", "PRAGMA quick_check=ok")
+	} else {
+		addCheck("sqlite integrity", "warn", "PRAGMA quick_check="+result)
+	}
+
+	if cfg.Feature.WorkingMemorySessions || cfg.Feature.WorkingMemoryQueues {
+		wmStore, err := redisstore.NewWorkingMemoryStore(cfg.Storage.RedisURL, cfg.Storage.RedisKeyPrefix)
+		if err != nil {
+			addCheck("redis reachable", "fail", err.Error())
+		} else if err := wmStore.Ping(ctx); err != nil {
+			addCheck("redis reachable", "fail", err.Error())
+			_ = wmStore.Close()
+		} else {
+			addCheck("redis reachable", "pass", "working memory redis ping OK")
+			_ = wmStore.Close()
+		}
+	} else {
+		addCheck("redis reachable", "warn", "working memory redis disabled by feature flags")
+	}
+	if strings.TrimSpace(cfg.Storage.QdrantURL) == "" {
+		addCheck("vector index healthy", "warn", "qdrant disabled (storage.qdrant_url is empty)")
+	} else {
+		qdrantClient, err := qdrantstore.New(cfg.Storage.QdrantURL, cfg.Storage.QdrantCollection)
+		if err != nil {
+			addCheck("vector index healthy", "fail", err.Error())
+		} else if exists, err := qdrantClient.CollectionExists(ctx); err != nil {
+			addCheck("vector index healthy", "fail", err.Error())
+		} else if !exists {
+			addCheck("vector index healthy", "warn", "qdrant collection not found; run engramctl reindex")
+		} else {
+			addCheck("vector index healthy", "pass", "qdrant collection reachable")
+		}
+	}
+
+	addCheck("embeddings configured", "pass", fmt.Sprintf("hash embedder (%d dims)", embedding.HashVectorSize))
+
+	dreamReport, dreamErr := dream.NewService(store).RunCycle(ctx, dream.Options{Limit: 25, ClusterMinSize: 1000, StaleDays: 45, ApplyRetirement: false})
+	if dreamErr != nil {
+		addCheck("dream engine healthy", "fail", dreamErr.Error())
+	} else {
+		addCheck("dream engine healthy", "pass", fmt.Sprintf("cycle probe OK (scanned=%d clusters=%d)", dreamReport.Scanned, dreamReport.Clusters))
+	}
+
+	search := retrieve.NewService(store, store)
+	if strings.TrimSpace(cfg.Storage.QdrantURL) != "" {
+		if qdrantClient, err := qdrantstore.New(cfg.Storage.QdrantURL, cfg.Storage.QdrantCollection); err == nil {
+			search = retrieve.NewService(store, store, index.NewService(qdrantClient, embedding.NewHashProvider(embedding.HashVectorSize), embedding.HashVectorSize))
+		}
+	}
+	if _, err := search.Search(ctx, retrieve.Query{Text: "doctor probe", Limit: 1}); err != nil {
+		addCheck("recall engine healthy", "fail", err.Error())
+	} else {
+		addCheck("recall engine healthy", "pass", "search path executed")
+	}
+
+	backupsDir := filepath.Join(filepath.Dir(cfg.Storage.SQLitePath), "backups")
+	if info, err := os.Stat(backupsDir); err != nil || !info.IsDir() {
+		addCheck("backups configured", "warn", "backups directory missing: "+backupsDir)
+	} else {
+		addCheck("backups configured", "pass", backupsDir)
+	}
+
+	if bytes, err := diskAvailableBytes(filepath.Dir(cfg.Storage.SQLitePath)); err != nil {
+		addCheck("disk space OK", "warn", err.Error())
+	} else if bytes < 500*1024*1024 {
+		addCheck("disk space OK", "warn", fmt.Sprintf("low free disk: %d bytes", bytes))
+	} else {
+		addCheck("disk space OK", "pass", fmt.Sprintf("free bytes: %d", bytes))
+	}
+
+	writeDoctorSummary(cfg, checks)
+}
+
+func writeDoctorSummary(cfg config.Config, checks []doctorCheck) {
+	pass, warn, fail := 0, 0, 0
+	for _, check := range checks {
+		switch check.Status {
+		case "pass":
+			pass++
+		case "warn":
+			warn++
+		default:
+			fail++
+		}
+	}
+	writePrettyJSON(map[string]any{
+		"status":       map[bool]string{true: "ok", false: "degraded"}[fail == 0],
+		"service":      "engramctl doctor",
+		"server":       fmt.Sprintf("%s:%d", cfg.Server.Bind, cfg.Server.Port),
+		"generated_at": time.Now().UTC().Format(time.RFC3339),
+		"summary":      map[string]int{"pass": pass, "warn": warn, "fail": fail},
+		"checks":       checks,
+	})
+}
+
+func diskAvailableBytes(path string) (uint64, error) {
+	var stat syscall.Statfs_t
+	if err := syscall.Statfs(path, &stat); err != nil {
+		return 0, err
+	}
+	return stat.Bavail * uint64(stat.Bsize), nil
+}
+
+func runRepair(configPath string, doReindex bool) {
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		log.Fatalf("load config: %v", err)
+	}
+
+	actions := make([]map[string]any, 0, 8)
+	action := func(name, status, message string) {
+		actions = append(actions, map[string]any{"name": name, "status": status, "message": message})
+	}
+
+	store, err := sqlitestore.New(cfg.Storage.SQLitePath)
+	if err != nil {
+		log.Fatalf("init sqlite store: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	if err := store.ApplyMigrations(); err != nil {
+		log.Fatalf("migrations: %v", err)
+	}
+	action("migrations", "ok", "applied")
+
+	if result, err := store.IntegrityCheck(context.Background()); err != nil {
+		log.Fatalf("sqlite integrity check: %v", err)
+	} else if !strings.EqualFold(result, "ok") {
+		log.Fatalf("sqlite integrity check failed: %s", result)
+	} else {
+		action("sqlite_integrity", "ok", "quick_check=ok")
+	}
+
+	backupsDir := filepath.Join(filepath.Dir(cfg.Storage.SQLitePath), "backups")
+	if err := os.MkdirAll(backupsDir, 0o755); err != nil {
+		log.Fatalf("create backups dir: %v", err)
+	}
+	action("backups_dir", "ok", backupsDir)
+
+	if strings.TrimSpace(cfg.Storage.QdrantURL) != "" {
+		qdrantClient, err := qdrantstore.New(cfg.Storage.QdrantURL, cfg.Storage.QdrantCollection)
+		if err != nil {
+			log.Fatalf("init qdrant client: %v", err)
+		}
+		indexSvc := index.NewService(qdrantClient, embedding.NewHashProvider(embedding.HashVectorSize), embedding.HashVectorSize)
+		if err := indexSvc.Ensure(context.Background()); err != nil {
+			log.Fatalf("ensure qdrant collection: %v", err)
+		}
+		action("vector_collection", "ok", "ensured")
+
+		if doReindex {
+			objects, err := store.ListMemoryObjects(context.Background(), 10000)
+			if err != nil {
+				log.Fatalf("list memory objects: %v", err)
+			}
+			for _, obj := range objects {
+				if err := indexSvc.IndexMemory(context.Background(), obj); err != nil {
+					log.Fatalf("index memory object %s: %v", obj.ObjectID, err)
+				}
+			}
+			action("reindex", "ok", fmt.Sprintf("indexed %d objects", len(objects)))
+		}
+	} else {
+		action("vector_collection", "skipped", "qdrant not configured")
+	}
+
+	writePrettyJSON(map[string]any{
+		"status":       "ok",
+		"service":      "engramctl repair",
+		"generated_at": time.Now().UTC().Format(time.RFC3339),
+		"actions":      actions,
+	})
 }
 
 func runAPICommand(configPath, method, path string, body []byte) {

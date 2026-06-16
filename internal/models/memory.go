@@ -24,6 +24,12 @@ type MemoryObject struct {
 	Confidence     float64  `json:"confidence"`
 	Classification string   `json:"classification"`
 	Scope          string   `json:"scope"`
+	Visibility     string   `json:"visibility"`
+	Agent          string   `json:"agent,omitempty"`
+	Workspace      string   `json:"workspace,omitempty"`
+	Importance     float64  `json:"importance"`
+	TTLSeconds     int      `json:"ttl_seconds"`
+	PromotedAt     string   `json:"promoted_at,omitempty"`
 	ProvenanceHash string   `json:"provenance_hash"`
 	Status         string   `json:"status"`
 	CreatedAt      string   `json:"created_at"`
@@ -37,13 +43,17 @@ func (m *MemoryObject) NormalizeAndValidate(now time.Time) error {
 	m.Content = strings.TrimSpace(m.Content)
 	m.Classification = strings.TrimSpace(strings.ToLower(m.Classification))
 	m.Scope = strings.TrimSpace(strings.ToLower(m.Scope))
+	m.Visibility = strings.TrimSpace(strings.ToLower(m.Visibility))
+	m.Agent = strings.TrimSpace(m.Agent)
+	m.Workspace = strings.TrimSpace(m.Workspace)
 	m.ProvenanceHash = strings.TrimSpace(m.ProvenanceHash)
+	m.PromotedAt = strings.TrimSpace(m.PromotedAt)
 	m.Status = strings.TrimSpace(m.Status)
 
 	if m.Type == "" {
 		return fmt.Errorf("type is required")
 	}
-	m.Type = strings.TrimSpace(strings.ToLower(m.Type))
+	m.Type = policy.NormalizeType(m.Type)
 	if err := policy.ValidateType(m.Type); err != nil {
 		return err
 	}
@@ -80,6 +90,18 @@ func (m *MemoryObject) NormalizeAndValidate(now time.Time) error {
 	}
 	if err := policy.ValidateScope(m.Scope); err != nil {
 		return err
+	}
+	if m.Visibility == "" {
+		m.Visibility = "workspace"
+	}
+	if err := policy.ValidateVisibility(m.Visibility); err != nil {
+		return err
+	}
+	if m.Importance <= 0 || m.Importance > 1 {
+		m.Importance = m.Confidence
+	}
+	if m.TTLSeconds < 0 {
+		m.TTLSeconds = 0
 	}
 	if m.ProvenanceHash == "" {
 		m.ProvenanceHash = m.ComputeProvenanceHash()

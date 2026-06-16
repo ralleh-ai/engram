@@ -17,6 +17,24 @@ func testEnv(id string) contracts.MutationEnvelope {
 	return contracts.MutationEnvelope{ActorID: "tester", MutationID: id, Signature: "sig-" + id}
 }
 
+func TestIntegrityCheck(t *testing.T) {
+	store, err := New(filepath.Join(t.TempDir(), "engram.sqlite"))
+	if err != nil {
+		t.Fatalf("new store: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+	if err := store.ApplyMigrations(); err != nil {
+		t.Fatalf("apply migrations: %v", err)
+	}
+	result, err := store.IntegrityCheck(context.Background())
+	if err != nil {
+		t.Fatalf("integrity check: %v", err)
+	}
+	if result != "ok" {
+		t.Fatalf("expected integrity check ok, got %q", result)
+	}
+}
+
 func TestApplyMigrationsCreatesContractColumns(t *testing.T) {
 	store, err := New(filepath.Join(t.TempDir(), "engram.sqlite"))
 	if err != nil {
@@ -47,9 +65,35 @@ func TestApplyMigrationsCreatesContractColumns(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatalf("iterate table info: %v", err)
 	}
-	for _, required := range []string{"scope", "provenance_hash"} {
+	for _, required := range []string{"scope", "visibility", "agent", "workspace", "importance", "ttl_seconds", "promoted_at", "provenance_hash"} {
 		if !columns[required] {
 			t.Fatalf("expected memory_objects.%s column", required)
+		}
+	}
+
+	edgeRows, err := store.db.Query(`PRAGMA table_info(memory_edges)`)
+	if err != nil {
+		t.Fatalf("table info memory_edges: %v", err)
+	}
+	defer edgeRows.Close()
+	edgeColumns := map[string]bool{}
+	for edgeRows.Next() {
+		var cid int
+		var name, typeName string
+		var notNull int
+		var defaultValue any
+		var pk int
+		if err := edgeRows.Scan(&cid, &name, &typeName, &notNull, &defaultValue, &pk); err != nil {
+			t.Fatalf("scan memory_edges table info: %v", err)
+		}
+		edgeColumns[name] = true
+	}
+	if err := edgeRows.Err(); err != nil {
+		t.Fatalf("iterate memory_edges table info: %v", err)
+	}
+	for _, required := range []string{"source_refs_json", "provenance_hash", "actor_id", "mutation_id", "signature"} {
+		if !edgeColumns[required] {
+			t.Fatalf("expected memory_edges.%s column", required)
 		}
 	}
 }
@@ -191,6 +235,55 @@ func TestMemoryObjectLifecycle(t *testing.T) {
 	}
 }
 
+func TestMemoryObjectEnvelopeValidationAndDefaults(t *testing.T) {
+	ctx := context.Background()
+	store, err := New(filepath.Join(t.TempDir(), "engram.sqlite"))
+	if err != nil {
+		t.Fatalf("new store: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	if err := store.ApplyMigrations(); err != nil {
+		t.Fatalf("apply migrations: %v", err)
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	obj := models.MemoryObject{
+		ObjectID:       "mem-env-1",
+		Type:           "concept",
+		SchemaVer:      "v1",
+		Content:        "Envelope defaults should be recorded for curated events",
+		SourceRefs:     []string{"spec:envelope-defaults"},
+		Confidence:     0.66,
+		Classification: "operations",
+		Status:         models.MemoryStatusAccepted,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+
+	if _, err := store.CreateMemoryObject(ctx, obj, contracts.MutationEnvelope{}); err != nil {
+		t.Fatalf("create memory object with empty envelope: %v", err)
+	}
+
+	events, err := store.ListMemoryObjectEvents(ctx, obj.ObjectID, "curated", 0, 10)
+	if err != nil {
+		t.Fatalf("list curated events: %v", err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("expected one curated event, got %d", len(events))
+	}
+	if events[0]["actor_id"] != "system" || events[0]["signature"] != "unsigned" {
+		t.Fatalf("expected default curated envelope fields, got %+v", events[0])
+	}
+
+	if _, err := store.CorrectMemoryObject(ctx, obj.ObjectID, "Updated concept content", "More precise wording", []string{"spec:envelope-defaults"}, contracts.MutationEnvelope{}); err == nil {
+		t.Fatal("expected missing envelope validation error on correct")
+	}
+	if _, err := store.DeprecateMemoryObject(ctx, obj.ObjectID, "Superseded by refined concept", contracts.MutationEnvelope{}); err == nil {
+		t.Fatal("expected missing envelope validation error on deprecate")
+	}
+}
+
 func TestSearchMemoryObjectsWithFiltersAndCitations(t *testing.T) {
 	ctx := context.Background()
 	store, err := New(filepath.Join(t.TempDir(), "engram.sqlite"))
@@ -212,6 +305,8 @@ func TestSearchMemoryObjectsWithFiltersAndCitations(t *testing.T) {
 		SourceRefs:     []string{"adr:0009"},
 		Confidence:     0.95,
 		Classification: "product",
+		Agent:          "agent-a",
+		Workspace:      "ws-a",
 		Status:         models.MemoryStatusAccepted,
 		CreatedAt:      now,
 		UpdatedAt:      now,
@@ -228,6 +323,8 @@ func TestSearchMemoryObjectsWithFiltersAndCitations(t *testing.T) {
 		SourceRefs:     []string{"chat:3811"},
 		Confidence:     0.40,
 		Classification: "communication",
+		Agent:          "agent-b",
+		Workspace:      "ws-b",
 		Status:         models.MemoryStatusDeprecated,
 		CreatedAt:      now,
 		UpdatedAt:      now,
@@ -249,6 +346,9 @@ func TestSearchMemoryObjectsWithFiltersAndCitations(t *testing.T) {
 	if nextCursor != "" {
 		t.Fatalf("did not expect next cursor for single-match page, got %q", nextCursor)
 	}
+	if got := results[0]["agent"]; got != "agent-a" {
+		t.Fatalf("expected agent-a, got %v", got)
+	}
 	if _, ok := results[0]["citations"].([]map[string]any); !ok {
 		if alt, ok2 := results[0]["citations"].([]any); ok2 {
 			if len(alt) == 0 {
@@ -257,6 +357,14 @@ func TestSearchMemoryObjectsWithFiltersAndCitations(t *testing.T) {
 		} else {
 			t.Fatalf("expected citations array, got %T", results[0]["citations"])
 		}
+	}
+
+	filtered, _, err := store.SearchMemoryObjects(ctx, retrieve.Query{Agent: "agent-a", Workspace: "ws-a", Limit: 5})
+	if err != nil {
+		t.Fatalf("search memory objects with agent/workspace filters: %v", err)
+	}
+	if len(filtered) != 1 || filtered[0]["object_id"] != "mem-a" {
+		t.Fatalf("expected only mem-a after agent/workspace filter, got %+v", filtered)
 	}
 
 	page1, page1Cursor, err := store.SearchMemoryObjects(ctx, retrieve.Query{Limit: 1})
@@ -510,6 +618,72 @@ func TestWorkerJobQueueLifecycle(t *testing.T) {
 	}
 }
 
+func TestPromotionCandidateUpsertAndCount(t *testing.T) {
+	ctx := context.Background()
+	store, err := New(filepath.Join(t.TempDir(), "engram.sqlite"))
+	if err != nil {
+		t.Fatalf("new store: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+	if err := store.ApplyMigrations(); err != nil {
+		t.Fatalf("apply migrations: %v", err)
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	obj := models.MemoryObject{
+		ObjectID:       "mem-promote-1",
+		Type:           "decision",
+		SchemaVer:      "v1",
+		Content:        "Promotion candidate",
+		SourceRefs:     []string{"adr:promotion", "chat:1"},
+		Confidence:     0.9,
+		Classification: "product",
+		Status:         models.MemoryStatusAccepted,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	if _, err := store.CreateMemoryObject(ctx, obj, testEnv("mut-promote-1")); err != nil {
+		t.Fatalf("create memory object: %v", err)
+	}
+
+	if err := store.UpsertPromotionCandidate(ctx, obj.ObjectID, 0.92, []string{"multiple_citations"}, "queued", time.Now().UTC()); err != nil {
+		t.Fatalf("upsert promotion candidate: %v", err)
+	}
+	if err := store.UpsertPromotionCandidate(ctx, obj.ObjectID, 0.95, []string{"multiple_citations", "durable_memory_type"}, "queued", time.Now().UTC()); err != nil {
+		t.Fatalf("upsert promotion candidate 2: %v", err)
+	}
+
+	total, err := store.PromotionCandidateCount(ctx, "")
+	if err != nil {
+		t.Fatalf("promotion count total: %v", err)
+	}
+	if total != 1 {
+		t.Fatalf("expected total promotion candidates = 1, got %d", total)
+	}
+	queued, err := store.PromotionCandidateCount(ctx, "queued")
+	if err != nil {
+		t.Fatalf("promotion count queued: %v", err)
+	}
+	if queued != 1 {
+		t.Fatalf("expected queued promotion candidates = 1, got %d", queued)
+	}
+
+	promotedAt := time.Now().UTC()
+	if err := store.SetMemoryPromotedAt(ctx, obj.ObjectID, promotedAt); err != nil {
+		t.Fatalf("set promoted_at: %v", err)
+	}
+	if err := store.MarkPromotionCandidateState(ctx, obj.ObjectID, "promoted", promotedAt.Format(time.RFC3339), time.Now().UTC()); err != nil {
+		t.Fatalf("mark promotion state: %v", err)
+	}
+	promoted, err := store.PromotionCandidateCount(ctx, "promoted")
+	if err != nil {
+		t.Fatalf("promotion count promoted: %v", err)
+	}
+	if promoted != 1 {
+		t.Fatalf("expected promoted promotion candidates = 1, got %d", promoted)
+	}
+}
+
 func TestQualitySLOQueries(t *testing.T) {
 	ctx := context.Background()
 	store, err := New(filepath.Join(t.TempDir(), "engram.sqlite"))
@@ -573,5 +747,103 @@ func TestQualitySLOQueries(t *testing.T) {
 	}
 	if !staleOK || staleRate < 0 || staleRate > 1 {
 		t.Fatalf("unexpected stale memory rate: ok=%v rate=%v", staleOK, staleRate)
+	}
+}
+
+func TestGraphEdgesPersistFromRelationshipMemories(t *testing.T) {
+	ctx := context.Background()
+	store, err := New(filepath.Join(t.TempDir(), "engram.sqlite"))
+	if err != nil {
+		t.Fatalf("new store: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	if err := store.ApplyMigrations(); err != nil {
+		t.Fatalf("apply migrations: %v", err)
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	for _, obj := range []models.MemoryObject{
+		{ObjectID: "mem-a", Type: "fact", SchemaVer: "v1", Content: "A", SourceRefs: []string{"spec:graph"}, Confidence: 0.9, Classification: "general", Status: models.MemoryStatusAccepted, CreatedAt: now, UpdatedAt: now},
+		{ObjectID: "mem-b", Type: "fact", SchemaVer: "v1", Content: "B", SourceRefs: []string{"spec:graph"}, Confidence: 0.9, Classification: "general", Status: models.MemoryStatusAccepted, CreatedAt: now, UpdatedAt: now},
+	} {
+		if _, err := store.CreateMemoryObject(ctx, obj, testEnv("mut-"+obj.ObjectID)); err != nil {
+			t.Fatalf("create memory object %s: %v", obj.ObjectID, err)
+		}
+	}
+
+	rel := models.MemoryObject{
+		ObjectID:       "mem-rel-graph-1",
+		Type:           "relationship",
+		SchemaVer:      "v1",
+		Content:        `{"source_id":"mem-a","relation":"RELATES_TO","target_id":"mem-b","confidence":0.95}`,
+		SourceRefs:     []string{"spec:graph"},
+		Confidence:     0.95,
+		Classification: "general",
+		Status:         models.MemoryStatusAccepted,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	if _, err := store.CreateMemoryObject(ctx, rel, testEnv("mut-rel-graph-1")); err != nil {
+		t.Fatalf("create relationship memory object: %v", err)
+	}
+
+	graph, err := store.Graph(ctx, "mem-a", 1, 10)
+	if err != nil {
+		t.Fatalf("graph lookup: %v", err)
+	}
+	if len(graph.Edges) != 1 {
+		t.Fatalf("expected one edge, got %+v", graph.Edges)
+	}
+	if len(graph.Nodes) < 2 {
+		t.Fatalf("expected at least two nodes, got %+v", graph.Nodes)
+	}
+}
+
+func TestUpsertMemoryRelationshipIncludesMetadata(t *testing.T) {
+	ctx := context.Background()
+	store, err := New(filepath.Join(t.TempDir(), "engram.sqlite"))
+	if err != nil {
+		t.Fatalf("new store: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	if err := store.ApplyMigrations(); err != nil {
+		t.Fatalf("apply migrations: %v", err)
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	for _, obj := range []models.MemoryObject{
+		{ObjectID: "mem-m1", Type: "fact", SchemaVer: "v1", Content: "one", SourceRefs: []string{"spec:graph-meta"}, Confidence: 0.9, Classification: "general", Status: models.MemoryStatusAccepted, CreatedAt: now, UpdatedAt: now},
+		{ObjectID: "mem-m2", Type: "fact", SchemaVer: "v1", Content: "two", SourceRefs: []string{"spec:graph-meta"}, Confidence: 0.9, Classification: "general", Status: models.MemoryStatusAccepted, CreatedAt: now, UpdatedAt: now},
+	} {
+		if _, err := store.CreateMemoryObject(ctx, obj, testEnv("mut-"+obj.ObjectID)); err != nil {
+			t.Fatalf("create memory object %s: %v", obj.ObjectID, err)
+		}
+	}
+
+	_, err = store.UpsertMemoryRelationship(ctx, models.MemoryRelationship{
+		SourceObjectID: "mem-m1",
+		Relation:       models.RelationDerivedFrom,
+		TargetObjectID: "mem-m2",
+		Confidence:     0.88,
+		SourceRefs:     []string{"spec:graph-meta"},
+	}, testEnv("mut-graph-meta"))
+	if err != nil {
+		t.Fatalf("upsert relationship: %v", err)
+	}
+
+	rels, err := store.ListDirectRelationships(ctx, "mem-m1", 10)
+	if err != nil {
+		t.Fatalf("list direct relationships: %v", err)
+	}
+	if len(rels) != 1 {
+		t.Fatalf("expected one direct relationship, got %+v", rels)
+	}
+	if rels[0].ProvenanceHash == "" {
+		t.Fatalf("expected provenance hash in relationship metadata")
+	}
+	if len(rels[0].SourceRefs) != 1 || rels[0].SourceRefs[0] != "spec:graph-meta" {
+		t.Fatalf("unexpected relationship source refs: %+v", rels[0].SourceRefs)
 	}
 }

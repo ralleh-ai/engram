@@ -55,6 +55,13 @@ func TestLoadDefaultsAndEnvOverrides(t *testing.T) {
 	t.Setenv("ENGRAM_RETENTION_STALE_MEMORY_DAYS", "14")
 	t.Setenv("ENGRAM_RETENTION_MAX_CANDIDATES", "77")
 	t.Setenv("ENGRAM_QDRANT_COLLECTION", "test_collection")
+	t.Setenv("ENGRAM_POSTGRES_URL", "postgres://localhost:5432/engram?sslmode=disable")
+	t.Setenv("ENGRAM_POSTGRES_SCHEMA", "engram")
+	t.Setenv("ENGRAM_POSTGRES_TABLE", "memory_vectors")
+	t.Setenv("ENGRAM_REDIS_URL", "redis://localhost:6379/0")
+	t.Setenv("ENGRAM_REDIS_KEY_PREFIX", "engram-test")
+	t.Setenv("ENGRAM_FEATURE_WORKING_MEMORY_SESSIONS", "true")
+	t.Setenv("ENGRAM_FEATURE_LONG_TERM_PGVECTOR", "true")
 
 	cfg, err := Load(cfgPath)
 	if err != nil {
@@ -84,8 +91,44 @@ func TestLoadDefaultsAndEnvOverrides(t *testing.T) {
 	if cfg.Storage.QdrantCollection != "test_collection" {
 		t.Fatalf("expected qdrant collection override")
 	}
+	if cfg.Storage.PostgresURL == "" || cfg.Storage.PostgresSchema != "engram" || cfg.Storage.PostgresTable != "memory_vectors" {
+		t.Fatalf("unexpected postgres overrides: %+v", cfg.Storage)
+	}
+	if cfg.Storage.RedisURL != "redis://localhost:6379/0" || cfg.Storage.RedisKeyPrefix != "engram-test" {
+		t.Fatalf("unexpected redis overrides: %+v", cfg.Storage)
+	}
+	if !cfg.Feature.WorkingMemorySessions {
+		t.Fatalf("expected working memory session feature to be enabled")
+	}
+	if !cfg.Feature.LongTermPGVector {
+		t.Fatalf("expected long term pgvector feature to be enabled")
+	}
 	if cfg.Retention.EventRetentionDays != 45 || cfg.Retention.DeprecatedMemoryRetentionDays != 120 || cfg.Retention.StaleMemoryDays != 14 || cfg.Retention.MaxCandidates != 77 {
 		t.Fatalf("unexpected retention env overrides: %+v", cfg.Retention)
+	}
+}
+
+func TestLoadRejectsLongTermPGVectorWithoutPostgres(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "bad-longterm.yaml")
+	content := "storage:\n  sqlite_path: './local.sqlite'\nfeature:\n  long_term_pgvector: true\n"
+	if err := os.WriteFile(cfgPath, []byte(content), 0o644); err != nil {
+		t.Fatalf("write cfg: %v", err)
+	}
+	if _, err := Load(cfgPath); err == nil {
+		t.Fatal("expected postgres validation error")
+	}
+}
+
+func TestLoadRejectsWorkingMemoryWithoutRedis(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "bad-working-memory.yaml")
+	content := "storage:\n  sqlite_path: './local.sqlite'\nfeature:\n  working_memory_sessions: true\n"
+	if err := os.WriteFile(cfgPath, []byte(content), 0o644); err != nil {
+		t.Fatalf("write cfg: %v", err)
+	}
+	if _, err := Load(cfgPath); err == nil {
+		t.Fatal("expected redis validation error")
 	}
 }
 

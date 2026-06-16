@@ -19,6 +19,7 @@ const (
 type Config struct {
 	Server    ServerConfig    `yaml:"server"`
 	Storage   StorageConfig   `yaml:"storage"`
+	Feature   FeatureConfig   `yaml:"feature"`
 	Ingestion IngestionConfig `yaml:"ingestion"`
 	Quality   QualityConfig   `yaml:"quality"`
 	Retention RetentionConfig `yaml:"retention"`
@@ -43,6 +44,17 @@ type StorageConfig struct {
 	SQLitePath       string `yaml:"sqlite_path"`
 	QdrantURL        string `yaml:"qdrant_url"`
 	QdrantCollection string `yaml:"qdrant_collection"`
+	PostgresURL      string `yaml:"postgres_url"`
+	PostgresSchema   string `yaml:"postgres_schema"`
+	PostgresTable    string `yaml:"postgres_table"`
+	RedisURL         string `yaml:"redis_url"`
+	RedisKeyPrefix   string `yaml:"redis_key_prefix"`
+}
+
+type FeatureConfig struct {
+	WorkingMemorySessions bool `yaml:"working_memory_sessions"`
+	WorkingMemoryQueues   bool `yaml:"working_memory_queues"`
+	LongTermPGVector      bool `yaml:"long_term_pgvector"`
 }
 
 type IngestionConfig struct {
@@ -84,6 +96,9 @@ func Defaults() Config {
 	cfg.Server.MaxBodyBytes = DefaultMaxBodyBytes
 	cfg.Server.RateLimitPerMinute = DefaultRateLimitPerMinute
 	cfg.Storage.SQLitePath = "./data/engram.sqlite"
+	cfg.Storage.PostgresSchema = "public"
+	cfg.Storage.PostgresTable = "memory_vectors"
+	cfg.Storage.RedisKeyPrefix = "engram"
 	cfg.Ingestion.MaxBatchSize = 200
 	cfg.Ingestion.WorkerCount = 1
 	cfg.Quality.EvalInterval = "24h"
@@ -104,6 +119,14 @@ func (c *Config) ApplyEnv() {
 	setString(&c.Storage.SQLitePath, "ENGRAM_SQLITE_PATH")
 	setString(&c.Storage.QdrantURL, "ENGRAM_QDRANT_URL")
 	setString(&c.Storage.QdrantCollection, "ENGRAM_QDRANT_COLLECTION")
+	setString(&c.Storage.PostgresURL, "ENGRAM_POSTGRES_URL")
+	setString(&c.Storage.PostgresSchema, "ENGRAM_POSTGRES_SCHEMA")
+	setString(&c.Storage.PostgresTable, "ENGRAM_POSTGRES_TABLE")
+	setString(&c.Storage.RedisURL, "ENGRAM_REDIS_URL")
+	setString(&c.Storage.RedisKeyPrefix, "ENGRAM_REDIS_KEY_PREFIX")
+	setBool(&c.Feature.WorkingMemorySessions, "ENGRAM_FEATURE_WORKING_MEMORY_SESSIONS")
+	setBool(&c.Feature.WorkingMemoryQueues, "ENGRAM_FEATURE_WORKING_MEMORY_QUEUES")
+	setBool(&c.Feature.LongTermPGVector, "ENGRAM_FEATURE_LONG_TERM_PGVECTOR")
 	setInt(&c.Ingestion.MaxBatchSize, "ENGRAM_MAX_BATCH_SIZE")
 	setInt(&c.Ingestion.WorkerCount, "ENGRAM_WORKER_COUNT")
 	setString(&c.Quality.EvalInterval, "ENGRAM_QUALITY_EVAL_INTERVAL")
@@ -146,6 +169,20 @@ func (c Config) Validate() error {
 	}
 	if strings.TrimSpace(c.Storage.QdrantURL) != "" && strings.TrimSpace(c.Storage.QdrantCollection) == "" {
 		return fmt.Errorf("storage.qdrant_collection is required when storage.qdrant_url is set")
+	}
+	if c.Feature.LongTermPGVector && strings.TrimSpace(c.Storage.PostgresURL) == "" {
+		return fmt.Errorf("storage.postgres_url is required when feature.long_term_pgvector is enabled")
+	}
+	if strings.TrimSpace(c.Storage.PostgresURL) != "" {
+		if strings.TrimSpace(c.Storage.PostgresSchema) == "" {
+			return fmt.Errorf("storage.postgres_schema is required when storage.postgres_url is set")
+		}
+		if strings.TrimSpace(c.Storage.PostgresTable) == "" {
+			return fmt.Errorf("storage.postgres_table is required when storage.postgres_url is set")
+		}
+	}
+	if (c.Feature.WorkingMemorySessions || c.Feature.WorkingMemoryQueues) && strings.TrimSpace(c.Storage.RedisURL) == "" {
+		return fmt.Errorf("storage.redis_url is required when working memory feature flags are enabled")
 	}
 	if c.Ingestion.MaxBatchSize <= 0 {
 		return fmt.Errorf("ingestion.max_batch_size must be > 0")
@@ -197,6 +234,14 @@ func setInt(target *int, key string) {
 func setInt64(target *int64, key string) {
 	if raw := strings.TrimSpace(os.Getenv(key)); raw != "" {
 		if v, err := strconv.ParseInt(raw, 10, 64); err == nil {
+			*target = v
+		}
+	}
+}
+
+func setBool(target *bool, key string) {
+	if raw := strings.TrimSpace(os.Getenv(key)); raw != "" {
+		if v, err := strconv.ParseBool(raw); err == nil {
 			*target = v
 		}
 	}

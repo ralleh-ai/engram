@@ -17,6 +17,7 @@ import (
 	"github.com/ralleh-ai/ralleh-memory/internal/models"
 	"github.com/ralleh-ai/ralleh-memory/internal/quality"
 	"github.com/ralleh-ai/ralleh-memory/internal/retrieve"
+	"github.com/ralleh-ai/ralleh-memory/internal/telemetry"
 	"github.com/ralleh-ai/ralleh-memory/pkg/contracts"
 )
 
@@ -26,6 +27,11 @@ type ingestor interface {
 
 type searcher interface {
 	Search(ctx context.Context, q retrieve.Query) (retrieve.Response, error)
+	Recall(ctx context.Context, q retrieve.Query) (retrieve.Response, error)
+	Related(ctx context.Context, q retrieve.Query) (retrieve.Response, error)
+	Concepts(ctx context.Context, q retrieve.Query) (retrieve.ConceptsResponse, error)
+	Timeline(ctx context.Context, q retrieve.Query, order string) (retrieve.TimelineResponse, error)
+	Graph(ctx context.Context, q retrieve.Query, depth int) (retrieve.GraphResponse, error)
 }
 
 type qualityReporter interface {
@@ -175,6 +181,8 @@ func registerRoutes(mux *http.ServeMux, deps Dependencies) {
 		status := strings.TrimSpace(r.URL.Query().Get("status"))
 		cursor := strings.TrimSpace(r.URL.Query().Get("cursor"))
 		includeEvents := parseBoolQuery(strings.TrimSpace(r.URL.Query().Get("include_events")))
+		agent := strings.TrimSpace(r.URL.Query().Get("agent"))
+		workspace := strings.TrimSpace(r.URL.Query().Get("workspace"))
 
 		limit := 20
 		if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
@@ -193,6 +201,8 @@ func registerRoutes(mux *http.ServeMux, deps Dependencies) {
 			Text:          queryText,
 			Status:        status,
 			MinConfidence: minConfidence,
+			Agent:         agent,
+			Workspace:     workspace,
 			Limit:         limit,
 			Cursor:        cursor,
 			IncludeEvents: includeEvents,
@@ -208,6 +218,8 @@ func registerRoutes(mux *http.ServeMux, deps Dependencies) {
 			"filters": map[string]any{
 				"q":              queryText,
 				"status":         status,
+				"agent":          agent,
+				"workspace":      workspace,
 				"min_confidence": minConfidence,
 				"limit":          limit,
 				"cursor":         cursor,
@@ -215,6 +227,308 @@ func registerRoutes(mux *http.ServeMux, deps Dependencies) {
 			},
 		})
 	}))
+
+	mux.HandleFunc("/v1/memory/recall", requireAuth("read", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+			return
+		}
+		if deps.Search == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "recall service unavailable"})
+			return
+		}
+
+		queryText := strings.TrimSpace(r.URL.Query().Get("q"))
+		status := strings.TrimSpace(r.URL.Query().Get("status"))
+		cursor := strings.TrimSpace(r.URL.Query().Get("cursor"))
+		agent := strings.TrimSpace(r.URL.Query().Get("agent"))
+		workspace := strings.TrimSpace(r.URL.Query().Get("workspace"))
+		includeEvents := parseBoolQuery(strings.TrimSpace(r.URL.Query().Get("include_events")))
+
+		limit := 20
+		if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+			if v, err := strconv.Atoi(raw); err == nil {
+				limit = v
+			}
+		}
+		minConfidence := 0.0
+		if raw := strings.TrimSpace(r.URL.Query().Get("min_confidence")); raw != "" {
+			if v, err := strconv.ParseFloat(raw, 64); err == nil {
+				minConfidence = v
+			}
+		}
+
+		resp, err := deps.Search.Recall(r.Context(), retrieve.Query{
+			Text:          queryText,
+			Status:        status,
+			MinConfidence: minConfidence,
+			Agent:         agent,
+			Workspace:     workspace,
+			Limit:         limit,
+			Cursor:        cursor,
+			IncludeEvents: includeEvents,
+		})
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "recall failed"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"results":     resp.Results,
+			"count":       len(resp.Results),
+			"next_cursor": resp.NextCursor,
+			"filters": map[string]any{
+				"q":              queryText,
+				"status":         status,
+				"agent":          agent,
+				"workspace":      workspace,
+				"min_confidence": minConfidence,
+				"limit":          limit,
+				"cursor":         cursor,
+				"include_events": includeEvents,
+			},
+		})
+	}))
+
+	mux.HandleFunc("/v1/memory/related", requireAuth("read", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+			return
+		}
+		if deps.Search == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "recall service unavailable"})
+			return
+		}
+
+		queryText := strings.TrimSpace(r.URL.Query().Get("q"))
+		objectID := strings.TrimSpace(r.URL.Query().Get("object_id"))
+		status := strings.TrimSpace(r.URL.Query().Get("status"))
+		cursor := strings.TrimSpace(r.URL.Query().Get("cursor"))
+		agent := strings.TrimSpace(r.URL.Query().Get("agent"))
+		workspace := strings.TrimSpace(r.URL.Query().Get("workspace"))
+
+		limit := 20
+		if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+			if v, err := strconv.Atoi(raw); err == nil {
+				limit = v
+			}
+		}
+		minConfidence := 0.0
+		if raw := strings.TrimSpace(r.URL.Query().Get("min_confidence")); raw != "" {
+			if v, err := strconv.ParseFloat(raw, 64); err == nil {
+				minConfidence = v
+			}
+		}
+
+		resp, err := deps.Search.Related(r.Context(), retrieve.Query{
+			Text:          queryText,
+			ObjectID:      objectID,
+			Status:        status,
+			MinConfidence: minConfidence,
+			Agent:         agent,
+			Workspace:     workspace,
+			Limit:         limit,
+			Cursor:        cursor,
+		})
+		if err != nil {
+			statusCode := http.StatusInternalServerError
+			if strings.Contains(strings.ToLower(err.Error()), "not found") {
+				statusCode = http.StatusNotFound
+			}
+			writeJSON(w, statusCode, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"results":     resp.Results,
+			"count":       len(resp.Results),
+			"next_cursor": resp.NextCursor,
+			"filters": map[string]any{
+				"q":              queryText,
+				"object_id":      objectID,
+				"status":         status,
+				"agent":          agent,
+				"workspace":      workspace,
+				"min_confidence": minConfidence,
+				"limit":          limit,
+				"cursor":         cursor,
+			},
+		})
+	}))
+
+	mux.HandleFunc("/v1/memory/concepts", requireAuth("read", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+			return
+		}
+		if deps.Search == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "recall service unavailable"})
+			return
+		}
+
+		queryText := strings.TrimSpace(r.URL.Query().Get("q"))
+		status := strings.TrimSpace(r.URL.Query().Get("status"))
+		cursor := strings.TrimSpace(r.URL.Query().Get("cursor"))
+		agent := strings.TrimSpace(r.URL.Query().Get("agent"))
+		workspace := strings.TrimSpace(r.URL.Query().Get("workspace"))
+
+		limit := 20
+		if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+			if v, err := strconv.Atoi(raw); err == nil {
+				limit = v
+			}
+		}
+		minConfidence := 0.0
+		if raw := strings.TrimSpace(r.URL.Query().Get("min_confidence")); raw != "" {
+			if v, err := strconv.ParseFloat(raw, 64); err == nil {
+				minConfidence = v
+			}
+		}
+
+		resp, err := deps.Search.Concepts(r.Context(), retrieve.Query{
+			Text:          queryText,
+			Status:        status,
+			MinConfidence: minConfidence,
+			Agent:         agent,
+			Workspace:     workspace,
+			Limit:         limit,
+			Cursor:        cursor,
+		})
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "concept recall failed"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"concepts":    resp.Concepts,
+			"count":       len(resp.Concepts),
+			"next_cursor": resp.NextCursor,
+			"filters": map[string]any{
+				"q":              queryText,
+				"status":         status,
+				"agent":          agent,
+				"workspace":      workspace,
+				"min_confidence": minConfidence,
+				"limit":          limit,
+				"cursor":         cursor,
+			},
+		})
+	}))
+
+	mux.HandleFunc("/v1/memory/timeline", requireAuth("read", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+			return
+		}
+		if deps.Search == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "recall service unavailable"})
+			return
+		}
+
+		queryText := strings.TrimSpace(r.URL.Query().Get("q"))
+		status := strings.TrimSpace(r.URL.Query().Get("status"))
+		cursor := strings.TrimSpace(r.URL.Query().Get("cursor"))
+		agent := strings.TrimSpace(r.URL.Query().Get("agent"))
+		workspace := strings.TrimSpace(r.URL.Query().Get("workspace"))
+		order := strings.TrimSpace(r.URL.Query().Get("order"))
+		includeEvents := parseBoolQuery(strings.TrimSpace(r.URL.Query().Get("include_events")))
+
+		limit := 20
+		if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+			if v, err := strconv.Atoi(raw); err == nil {
+				limit = v
+			}
+		}
+		minConfidence := 0.0
+		if raw := strings.TrimSpace(r.URL.Query().Get("min_confidence")); raw != "" {
+			if v, err := strconv.ParseFloat(raw, 64); err == nil {
+				minConfidence = v
+			}
+		}
+
+		resp, err := deps.Search.Timeline(r.Context(), retrieve.Query{
+			Text:          queryText,
+			Status:        status,
+			MinConfidence: minConfidence,
+			Agent:         agent,
+			Workspace:     workspace,
+			Limit:         limit,
+			Cursor:        cursor,
+			IncludeEvents: includeEvents,
+		}, order)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "timeline recall failed"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"entries":     resp.Entries,
+			"count":       len(resp.Entries),
+			"next_cursor": resp.NextCursor,
+			"filters": map[string]any{
+				"q":              queryText,
+				"status":         status,
+				"agent":          agent,
+				"workspace":      workspace,
+				"min_confidence": minConfidence,
+				"limit":          limit,
+				"cursor":         cursor,
+				"order":          order,
+				"include_events": includeEvents,
+			},
+		})
+	}))
+
+	handleGraph := requireAuth("read", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+			return
+		}
+		if deps.Search == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "graph service unavailable"})
+			return
+		}
+
+		objectID := strings.TrimSpace(r.URL.Query().Get("object_id"))
+		if objectID == "" {
+			objectID = strings.TrimSpace(strings.TrimPrefix(r.URL.Path, "/v1/memory/graph/"))
+		}
+		if objectID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "object_id is required"})
+			return
+		}
+		depth := 1
+		if raw := strings.TrimSpace(r.URL.Query().Get("depth")); raw != "" {
+			if v, err := strconv.Atoi(raw); err == nil {
+				depth = v
+			}
+		}
+		limit := 20
+		if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+			if v, err := strconv.Atoi(raw); err == nil {
+				limit = v
+			}
+		}
+
+		resp, err := deps.Search.Graph(r.Context(), retrieve.Query{ObjectID: objectID, Limit: limit}, depth)
+		if err != nil {
+			statusCode := http.StatusInternalServerError
+			if strings.Contains(strings.ToLower(err.Error()), "required") {
+				statusCode = http.StatusBadRequest
+			}
+			writeJSON(w, statusCode, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"object_id": objectID,
+			"depth":     depth,
+			"nodes":     resp.Nodes,
+			"edges":     resp.Edges,
+			"count": map[string]any{
+				"nodes": len(resp.Nodes),
+				"edges": len(resp.Edges),
+			},
+		})
+	})
+
+	mux.HandleFunc("/v1/memory/graph", handleGraph)
+	mux.HandleFunc("/v1/memory/graph/", handleGraph)
 
 	mux.HandleFunc("/v1/quality/report", requireAuth("read", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -470,5 +784,9 @@ func writePrometheusMetrics(w http.ResponseWriter, metrics quality.Snapshot) {
 	if metrics.IngestionLagSeconds != nil {
 		_, _ = fmt.Fprintf(w, "# HELP engram_ingestion_lag_seconds Current ingestion lag in seconds.\n")
 		_, _ = fmt.Fprintf(w, "# TYPE engram_ingestion_lag_seconds gauge\nengram_ingestion_lag_seconds %d\n", *metrics.IngestionLagSeconds)
+	}
+	if exposition, err := telemetry.GatherPrometheusText(); err == nil {
+		_, _ = fmt.Fprintln(w)
+		_, _ = fmt.Fprint(w, exposition)
 	}
 }

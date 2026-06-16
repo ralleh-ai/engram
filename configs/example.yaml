@@ -24,6 +24,14 @@ storage:
   sqlite_path: "./data/engram.sqlite"
   qdrant_url: "http://127.0.0.1:6333"
   qdrant_collection: "engram_memory"
+  # Optional pgvector backend for long-term semantic index.
+  postgres_url: ""
+  postgres_schema: "public"
+  postgres_table: "memory_vectors"
+
+feature:
+  # When enabled, semantic index uses postgres+pgvector and falls back to qdrant if unavailable.
+  long_term_pgvector: false
 
 ingestion:
   max_batch_size: 200

@@ -23,15 +23,23 @@ type memoryIndexer interface {
 	IndexMemory(ctx context.Context, obj models.MemoryObject) error
 }
 
+type relationshipWriter interface {
+	UpsertMemoryRelationship(ctx context.Context, rel models.MemoryRelationship, env contracts.MutationEnvelope) (models.MemoryRelationship, error)
+}
+
 type Service struct {
 	store   memoryGovernor
 	indexer memoryIndexer
+	graph   relationshipWriter
 }
 
 func NewService(store memoryGovernor, indexers ...memoryIndexer) *Service {
 	svc := &Service{store: store}
 	if len(indexers) > 0 {
 		svc.indexer = indexers[0]
+	}
+	if g, ok := store.(relationshipWriter); ok {
+		svc.graph = g
 	}
 	return svc
 }
@@ -61,7 +69,8 @@ func (s *Service) Correct(ctx context.Context, objectID string, req contracts.Me
 	if err := policy.EnsureNoSecretLikeText(req.Content); err != nil {
 		return models.MemoryObject{}, err
 	}
-	if err := validateEnvelope(req.Envelope); err != nil {
+	env := req.Envelope.Normalized()
+	if err := env.Validate(); err != nil {
 		return models.MemoryObject{}, err
 	}
 	if len(req.SourceRefs) > 0 {
@@ -78,13 +87,27 @@ func (s *Service) Correct(ctx context.Context, objectID string, req contracts.Me
 		return models.MemoryObject{}, fmt.Errorf("high-confidence memory requires force=true")
 	}
 
-	corrected, err := s.store.CorrectMemoryObject(ctx, objectID, req.Content, req.Reason, req.SourceRefs, req.Envelope)
+	corrected, err := s.store.CorrectMemoryObject(ctx, objectID, req.Content, req.Reason, req.SourceRefs, env)
 	if err != nil {
 		return models.MemoryObject{}, err
 	}
 	if s.indexer != nil {
 		if err := s.indexer.IndexMemory(ctx, corrected); err != nil {
 			return models.MemoryObject{}, fmt.Errorf("index corrected memory object: %w", err)
+		}
+	}
+	if s.graph != nil && len(req.Relationships) > 0 {
+		for _, in := range req.Relationships {
+			rel := models.MemoryRelationship{
+				SourceObjectID: corrected.ObjectID,
+				TargetObjectID: in.TargetID,
+				Relation:       in.Relation,
+				Confidence:     in.Confidence,
+				SourceRefs:     in.SourceRefs,
+			}
+			if _, err := s.graph.UpsertMemoryRelationship(ctx, rel, env); err != nil {
+				return models.MemoryObject{}, fmt.Errorf("upsert memory relationship: %w", err)
+			}
 		}
 	}
 	return corrected, nil
@@ -101,7 +124,8 @@ func (s *Service) Deprecate(ctx context.Context, objectID string, req contracts.
 	if err := validateReason(req.Reason); err != nil {
 		return models.MemoryObject{}, err
 	}
-	if err := validateEnvelope(req.Envelope); err != nil {
+	env := req.Envelope.Normalized()
+	if err := env.Validate(); err != nil {
 		return models.MemoryObject{}, err
 	}
 
@@ -113,7 +137,7 @@ func (s *Service) Deprecate(ctx context.Context, objectID string, req contracts.
 		return models.MemoryObject{}, fmt.Errorf("high-confidence memory requires force=true")
 	}
 
-	deprecated, err := s.store.DeprecateMemoryObject(ctx, objectID, req.Reason, req.Envelope)
+	deprecated, err := s.store.DeprecateMemoryObject(ctx, objectID, req.Reason, env)
 	if err != nil {
 		return models.MemoryObject{}, err
 	}
@@ -157,19 +181,6 @@ func validateReason(reason string) error {
 	}
 	if len(strings.Fields(r)) < 2 {
 		return fmt.Errorf("reason must contain enough detail")
-	}
-	return nil
-}
-
-func validateEnvelope(env contracts.MutationEnvelope) error {
-	if strings.TrimSpace(env.ActorID) == "" {
-		return fmt.Errorf("envelope.actor_id is required")
-	}
-	if strings.TrimSpace(env.MutationID) == "" {
-		return fmt.Errorf("envelope.mutation_id is required")
-	}
-	if strings.TrimSpace(env.Signature) == "" {
-		return fmt.Errorf("envelope.signature is required")
 	}
 	return nil
 }

@@ -15,6 +15,7 @@ type fakeVectorStore struct {
 	ensured int
 	upserts []qdrant.Point
 	search  []qdrant.SearchResult
+	filter  map[string]any
 }
 
 func (f *fakeVectorStore) EnsureCollection(context.Context, int) error {
@@ -27,7 +28,8 @@ func (f *fakeVectorStore) Upsert(_ context.Context, points []qdrant.Point) error
 	return nil
 }
 
-func (f *fakeVectorStore) Search(context.Context, []float32, int, map[string]any) ([]qdrant.SearchResult, error) {
+func (f *fakeVectorStore) Search(_ context.Context, _ []float32, _ int, filter map[string]any) ([]qdrant.SearchResult, error) {
+	f.filter = filter
 	return f.search, nil
 }
 
@@ -68,7 +70,7 @@ func TestServiceSearchSemantic(t *testing.T) {
 		},
 	}}}
 	svc := NewService(vectors, embedding.NewHashProvider(16), 16)
-	results, err := svc.SearchSemantic(context.Background(), retrieve.Query{Text: "semantic", Status: "accepted", MinConfidence: 0.7, Limit: 5})
+	results, err := svc.SearchSemantic(context.Background(), retrieve.Query{Text: "semantic", Status: "accepted", MinConfidence: 0.7, Agent: "agent-a", Workspace: "ws-a", Limit: 5})
 	if err != nil {
 		t.Fatalf("search semantic: %v", err)
 	}
@@ -80,6 +82,9 @@ func TestServiceSearchSemantic(t *testing.T) {
 	}
 	if _, ok := results[0]["citations"].([]map[string]any); !ok {
 		t.Fatalf("expected citations, got %T", results[0]["citations"])
+	}
+	if vectors.filter == nil {
+		t.Fatalf("expected qdrant filter to be populated")
 	}
 }
 

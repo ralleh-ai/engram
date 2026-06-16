@@ -11,6 +11,7 @@ import (
 
 type fakeStore struct {
 	obj models.MemoryObject
+	rels []models.MemoryRelationship
 }
 
 func (f fakeStore) GetMemoryObject(ctx context.Context, objectID string) (models.MemoryObject, error) {
@@ -47,6 +48,12 @@ func (f fakeStore) ListMemoryObjectEvents(ctx context.Context, objectID, action 
 	_ = beforeID
 	_ = limit
 	return []map[string]any{{"object_id": objectID, "action": action}}, nil
+}
+
+func (f fakeStore) UpsertMemoryRelationship(ctx context.Context, rel models.MemoryRelationship, env contracts.MutationEnvelope) (models.MemoryRelationship, error) {
+	_ = ctx
+	_ = env
+	return rel, nil
 }
 
 func TestReasonQualityGuard(t *testing.T) {
@@ -109,5 +116,38 @@ func TestHistory(t *testing.T) {
 	}
 	if len(events) != 1 {
 		t.Fatalf("expected one event, got %d", len(events))
+	}
+}
+
+type fakeStoreWithGraph struct {
+	fakeStore
+	lastRel models.MemoryRelationship
+}
+
+func (f *fakeStoreWithGraph) UpsertMemoryRelationship(ctx context.Context, rel models.MemoryRelationship, env contracts.MutationEnvelope) (models.MemoryRelationship, error) {
+	_ = ctx
+	_ = env
+	f.lastRel = rel
+	return rel, nil
+}
+
+func TestCorrectPersistsRelationshipsWhenProvided(t *testing.T) {
+	store := &fakeStoreWithGraph{fakeStore: fakeStore{obj: models.MemoryObject{ObjectID: "mem-1", Confidence: 0.5, SourceRefs: []string{"adr:0009"}}}}
+	svc := NewService(store)
+	_, err := svc.Correct(context.Background(), "mem-1", contracts.MemoryCorrectRequest{
+		Content: "refined",
+		Reason:  "Clarify architecture decisions",
+		Force:   true,
+		Relationships: []contracts.Relationship{{
+			TargetID: "mem-2",
+			Relation: "CORRECTS",
+		}},
+		Envelope: contracts.MutationEnvelope{ActorID: "isbe", MutationID: "mut-3", Signature: "sig"},
+	})
+	if err != nil {
+		t.Fatalf("unexpected correct error: %v", err)
+	}
+	if store.lastRel.Relation != models.RelationCorrects {
+		t.Fatalf("expected relation %s, got %s", models.RelationCorrects, store.lastRel.Relation)
 	}
 }

@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/ralleh-ai/ralleh-memory/internal/models"
+	"github.com/ralleh-ai/ralleh-memory/internal/promotion"
+	"github.com/ralleh-ai/ralleh-memory/internal/telemetry"
 	"github.com/ralleh-ai/ralleh-memory/pkg/contracts"
 )
 
@@ -18,9 +20,19 @@ type memoryIndexer interface {
 	IndexMemory(ctx context.Context, obj models.MemoryObject) error
 }
 
+type relationshipWriter interface {
+	UpsertMemoryRelationship(ctx context.Context, rel models.MemoryRelationship, env contracts.MutationEnvelope) (models.MemoryRelationship, error)
+}
+
+type workerEnqueuer interface {
+	EnqueueWorkerJob(ctx context.Context, jobType string, payload map[string]any, idempotencyKey string, maxAttempts int) (int64, error)
+}
+
 type Service struct {
 	store   memoryCreator
 	indexer memoryIndexer
+	graph   relationshipWriter
+	jobs    workerEnqueuer
 	now     func() time.Time
 }
 
@@ -29,10 +41,23 @@ func NewService(store memoryCreator, indexers ...memoryIndexer) *Service {
 	if len(indexers) > 0 {
 		svc.indexer = indexers[0]
 	}
+	if g, ok := store.(relationshipWriter); ok {
+		svc.graph = g
+	}
+	if jobs, ok := store.(workerEnqueuer); ok {
+		svc.jobs = jobs
+	}
 	return svc
 }
 
-func (s *Service) Curate(ctx context.Context, req contracts.MemoryWriteRequest) (models.MemoryObject, error) {
+func (s *Service) Curate(ctx context.Context, req contracts.MemoryWriteRequest) (out models.MemoryObject, err error) {
+	start := time.Now()
+	ctx, span := telemetry.Start(ctx, "store.curate")
+	defer func() {
+		telemetry.Observe("store", start, err)
+		telemetry.End(span, err)
+	}()
+
 	if s == nil || s.store == nil {
 		return models.MemoryObject{}, fmt.Errorf("curate service is not initialized")
 	}
@@ -47,6 +72,11 @@ func (s *Service) Curate(ctx context.Context, req contracts.MemoryWriteRequest) 
 		Confidence:     req.Confidence,
 		Classification: req.Classification,
 		Scope:          req.Scope,
+		Visibility:     req.Visibility,
+		Agent:          req.Agent,
+		Workspace:      req.Workspace,
+		Importance:     req.Importance,
+		TTLSeconds:     req.TTLSeconds,
 		Status:         models.MemoryStatusAccepted,
 		CreatedAt:      now.UTC().Format(time.RFC3339),
 		UpdatedAt:      now.UTC().Format(time.RFC3339),
@@ -59,14 +89,13 @@ func (s *Service) Curate(ctx context.Context, req contracts.MemoryWriteRequest) 
 	}
 
 	env := req.Envelope
-	if strings.TrimSpace(env.ActorID) == "" {
-		env.ActorID = "system"
-	}
-	if strings.TrimSpace(env.MutationID) == "" {
-		env.MutationID = fmt.Sprintf("mut-%d", now.UTC().UnixNano())
-	}
-	if strings.TrimSpace(env.Signature) == "" {
-		env.Signature = "unsigned"
+	env = env.WithDefaults(contracts.MutationEnvelope{
+		ActorID:    "system",
+		MutationID: fmt.Sprintf("mut-%d", now.UTC().UnixNano()),
+		Signature:  "unsigned",
+	})
+	if err := env.Validate(); err != nil {
+		return models.MemoryObject{}, err
 	}
 
 	created, err := s.store.CreateMemoryObject(ctx, obj, env)
@@ -76,6 +105,29 @@ func (s *Service) Curate(ctx context.Context, req contracts.MemoryWriteRequest) 
 	if s.indexer != nil {
 		if err := s.indexer.IndexMemory(ctx, created); err != nil {
 			return models.MemoryObject{}, fmt.Errorf("index memory object: %w", err)
+		}
+	}
+	if s.graph != nil && len(req.Relationships) > 0 {
+		for _, in := range req.Relationships {
+			rel := models.MemoryRelationship{
+				SourceObjectID: created.ObjectID,
+				TargetObjectID: in.TargetID,
+				Relation:       in.Relation,
+				Confidence:     in.Confidence,
+				SourceRefs:     in.SourceRefs,
+			}
+			if _, err := s.graph.UpsertMemoryRelationship(ctx, rel, env); err != nil {
+				return models.MemoryObject{}, fmt.Errorf("upsert memory relationship: %w", err)
+			}
+		}
+	}
+
+	if s.jobs != nil {
+		idempotencyKey := fmt.Sprintf("promotion-score:%s:%s", created.ObjectID, created.ProvenanceHash)
+		if _, err := s.jobs.EnqueueWorkerJob(ctx, promotion.JobTypeScore, map[string]any{
+			"object_id": created.ObjectID,
+		}, idempotencyKey, 5); err != nil {
+			return models.MemoryObject{}, fmt.Errorf("enqueue promotion scoring: %w", err)
 		}
 	}
 	return created, nil

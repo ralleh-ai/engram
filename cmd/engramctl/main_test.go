@@ -4,12 +4,16 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/ralleh-ai/ralleh-memory/internal/models"
 	sqlitestore "github.com/ralleh-ai/ralleh-memory/internal/storage/sqlite"
+	"github.com/ralleh-ai/ralleh-memory/pkg/contracts"
 )
 
 func TestPortableJSONLImportExportRoundTrip(t *testing.T) {
@@ -76,6 +80,169 @@ func TestPortableJSONLImportExportRoundTrip(t *testing.T) {
 	if memoryCount, err := store.MemoryObjectCount(context.Background()); err != nil || memoryCount != 1 {
 		t.Fatalf("duplicate import memory count=%d err=%v", memoryCount, err)
 	}
+}
+
+func TestRunDreamCycleEnqueueAndDoctor(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := writeTestConfig(t, dir)
+
+	store, err := sqlitestore.New(filepath.Join(dir, "engram.sqlite"))
+	if err != nil {
+		t.Fatalf("new store: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+	if err := store.ApplyMigrations(); err != nil {
+		t.Fatalf("apply migrations: %v", err)
+	}
+
+	now := "2026-06-16T12:00:00Z"
+	for _, obj := range []string{
+		`{"object_id":"dream-1","type":"decision","schema_version":"v1","content":"Adopt compact dream summaries for architecture recall","source_refs":["task:seed-1"],"confidence":0.9,"classification":"operations","scope":"local","status":"accepted","created_at":"` + now + `","updated_at":"` + now + `"}`,
+		`{"object_id":"dream-2","type":"fact","schema_version":"v1","content":"Dream clustering groups related operational memories","source_refs":["task:seed-2"],"confidence":0.8,"classification":"operations","scope":"local","status":"accepted","created_at":"` + now + `","updated_at":"` + now + `"}`,
+	} {
+		var rec portableRecord
+		if err := json.Unmarshal([]byte(`{"kind":"memory_object","version":"engram.portable.v1","memory":`+obj+`,"envelope":{"actor_id":"test","mutation_id":"mut","signature":"sig"}}`), &rec); err != nil {
+			t.Fatalf("unmarshal seed: %v", err)
+		}
+		if _, err := store.CreateMemoryObject(context.Background(), *rec.Memory, *rec.Envelope); err != nil {
+			t.Fatalf("seed memory: %v", err)
+		}
+	}
+
+	stdout := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe: %v", err)
+	}
+	os.Stdout = w
+	runDreamCycle(cfgPath, 50, 2, 45, true, true)
+	_ = w.Close()
+	os.Stdout = stdout
+	out, _ := io.ReadAll(r)
+	if !strings.Contains(string(out), `"job_type": "dream_cycle"`) {
+		t.Fatalf("expected dream enqueue output, got %s", string(out))
+	}
+
+	job, ok, err := store.ClaimWorkerJob(context.Background(), "worker-test", nowTime(t))
+	if err != nil || !ok {
+		t.Fatalf("claim enqueued dream job ok=%v err=%v", ok, err)
+	}
+	if job.Type != "dream_cycle" {
+		t.Fatalf("expected dream_cycle job, got %q", job.Type)
+	}
+	beforeDoctorCount, err := store.MemoryObjectCount(context.Background())
+	if err != nil {
+		t.Fatalf("memory count before doctor: %v", err)
+	}
+
+	r2, w2, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe2: %v", err)
+	}
+	os.Stdout = w2
+	runDoctor(cfgPath)
+	_ = w2.Close()
+	os.Stdout = stdout
+	docOut, _ := io.ReadAll(r2)
+	if !strings.Contains(string(docOut), `"name": "dream engine healthy"`) || !strings.Contains(string(docOut), `"status": "pass"`) {
+		t.Fatalf("expected passing dream doctor check, got %s", string(docOut))
+	}
+	afterDoctorCount, err := store.MemoryObjectCount(context.Background())
+	if err != nil {
+		t.Fatalf("memory count after doctor: %v", err)
+	}
+	if afterDoctorCount != beforeDoctorCount {
+		t.Fatalf("doctor should not persist dream artifacts: before=%d after=%d", beforeDoctorCount, afterDoctorCount)
+	}
+}
+
+func TestBackupRestoreIntegrationRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := writeTestConfig(t, dir)
+
+	store, err := sqlitestore.New(filepath.Join(dir, "engram.sqlite"))
+	if err != nil {
+		t.Fatalf("new store: %v", err)
+	}
+	if err := store.ApplyMigrations(); err != nil {
+		_ = store.Close()
+		t.Fatalf("apply migrations: %v", err)
+	}
+	if _, err := store.CreateMemoryObject(context.Background(), testMemoryObject("backup-seed-1", "before backup"), testEnvelope("backup-mut-1")); err != nil {
+		_ = store.Close()
+		t.Fatalf("seed memory: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close seeded store: %v", err)
+	}
+
+	backupPath := filepath.Join(dir, "snapshots", "engram-backup.sqlite")
+	runBackup(cfgPath, backupPath)
+
+	store2, err := sqlitestore.New(filepath.Join(dir, "engram.sqlite"))
+	if err != nil {
+		t.Fatalf("reopen store: %v", err)
+	}
+	if _, err := store2.CreateMemoryObject(context.Background(), testMemoryObject("backup-seed-2", "after backup"), testEnvelope("backup-mut-2")); err != nil {
+		_ = store2.Close()
+		t.Fatalf("seed post-backup memory: %v", err)
+	}
+	if err := store2.Close(); err != nil {
+		t.Fatalf("close post-backup store: %v", err)
+	}
+
+	runRestore(cfgPath, backupPath)
+
+	restoredStore, err := sqlitestore.New(filepath.Join(dir, "engram.sqlite"))
+	if err != nil {
+		t.Fatalf("open restored store: %v", err)
+	}
+	defer func() { _ = restoredStore.Close() }()
+
+	if _, err := restoredStore.GetMemoryObject(context.Background(), "backup-seed-1"); err != nil {
+		t.Fatalf("expected backup-seed-1 after restore: %v", err)
+	}
+	if _, err := restoredStore.GetMemoryObject(context.Background(), "backup-seed-2"); err == nil {
+		t.Fatalf("expected backup-seed-2 to be absent after restore")
+	}
+
+	matches, err := filepath.Glob(filepath.Join(dir, "engram.sqlite.pre-restore-*"))
+	if err != nil {
+		t.Fatalf("glob pre-restore snapshots: %v", err)
+	}
+	if len(matches) != 1 {
+		t.Fatalf("expected one pre-restore snapshot, got %d (%v)", len(matches), matches)
+	}
+}
+
+func testMemoryObject(id, content string) models.MemoryObject {
+	stamp := "2026-06-16T12:00:00Z"
+	return models.MemoryObject{
+		ObjectID:       id,
+		Type:           "decision",
+		SchemaVer:      "v1",
+		Content:        content,
+		SourceRefs:     []string{"spec:backup-restore"},
+		Confidence:     0.9,
+		Classification: "operations",
+		Scope:          "local",
+		Status:         "accepted",
+		CreatedAt:      stamp,
+		UpdatedAt:      stamp,
+	}
+}
+
+func testEnvelope(mutationID string) contracts.MutationEnvelope {
+	return contracts.MutationEnvelope{ActorID: "test", MutationID: mutationID, Signature: "sig"}
+}
+
+func nowTime(t *testing.T) time.Time {
+	t.Helper()
+	ts, err := time.Parse(time.RFC3339, "2026-06-16T12:00:00Z")
+	if err != nil {
+		t.Fatalf("parse time: %v", err)
+	}
+	return ts
 }
 
 func writeTestConfig(t *testing.T, dir string) string {

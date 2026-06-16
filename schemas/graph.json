@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ralleh.ai/schemas/graph.json",
+  "title": "MemoryGraph",
+  "type": "object",
+  "required": ["nodes", "edges"],
+  "properties": {
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "type"],
+        "properties": {
+          "id": { "type": "string" },
+          "type": { "type": "string" },
+          "label": { "type": "string" }
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["source", "relation", "target"],
+        "properties": {
+          "source": { "type": "string" },
+          "relation": { "type": "string" },
+          "target": { "type": "string" },
+          "weight": { "type": "number" }
+        }
+      }
+    }
+  }
+}

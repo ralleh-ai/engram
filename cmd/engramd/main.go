@@ -11,13 +11,17 @@ import (
 	"github.com/ralleh-ai/ralleh-memory/internal/api"
 	"github.com/ralleh-ai/ralleh-memory/internal/config"
 	"github.com/ralleh-ai/ralleh-memory/internal/curate"
+	"github.com/ralleh-ai/ralleh-memory/internal/dream"
 	"github.com/ralleh-ai/ralleh-memory/internal/embedding"
 	"github.com/ralleh-ai/ralleh-memory/internal/govern"
 	"github.com/ralleh-ai/ralleh-memory/internal/index"
 	"github.com/ralleh-ai/ralleh-memory/internal/ingest"
+	"github.com/ralleh-ai/ralleh-memory/internal/promotion"
 	"github.com/ralleh-ai/ralleh-memory/internal/quality"
 	"github.com/ralleh-ai/ralleh-memory/internal/retrieve"
+	pgvectorstore "github.com/ralleh-ai/ralleh-memory/internal/storage/pgvector"
 	qdrantstore "github.com/ralleh-ai/ralleh-memory/internal/storage/qdrant"
+	redisstore "github.com/ralleh-ai/ralleh-memory/internal/storage/redis"
 	sqlitestore "github.com/ralleh-ai/ralleh-memory/internal/storage/sqlite"
 	"github.com/ralleh-ai/ralleh-memory/internal/workers"
 )
@@ -41,8 +45,33 @@ func main() {
 		log.Fatalf("apply migrations: %v", err)
 	}
 
+	if cfg.Feature.WorkingMemorySessions || cfg.Feature.WorkingMemoryQueues {
+		wmStore, err := redisstore.NewWorkingMemoryStore(cfg.Storage.RedisURL, cfg.Storage.RedisKeyPrefix)
+		if err != nil {
+			log.Fatalf("init redis working memory store: %v", err)
+		}
+		defer func() { _ = wmStore.Close() }()
+		if err := wmStore.Ping(context.Background()); err != nil {
+			log.Fatalf("ping redis working memory store: %v", err)
+		}
+		log.Printf("working memory redis enabled (sessions=%t queues=%t)", cfg.Feature.WorkingMemorySessions, cfg.Feature.WorkingMemoryQueues)
+	}
+
 	var indexSvc *index.Service
-	if cfg.Storage.QdrantURL != "" {
+	if cfg.Feature.LongTermPGVector {
+		pgStore, err := pgvectorstore.New(cfg.Storage.PostgresURL, cfg.Storage.PostgresSchema, cfg.Storage.PostgresTable)
+		if err != nil {
+			log.Printf("init pgvector store failed, falling back: %v", err)
+		} else {
+			defer func() { _ = pgStore.Close() }()
+			indexSvc = index.NewService(pgStore, embedding.NewHashProvider(embedding.HashVectorSize), embedding.HashVectorSize)
+			if err := indexSvc.Ensure(context.Background()); err != nil {
+				log.Printf("ensure pgvector store failed, falling back: %v", err)
+				indexSvc = nil
+			}
+		}
+	}
+	if indexSvc == nil && cfg.Storage.QdrantURL != "" {
 		qdrantClient, err := qdrantstore.New(cfg.Storage.QdrantURL, cfg.Storage.QdrantCollection)
 		if err != nil {
 			log.Fatalf("init qdrant client: %v", err)
@@ -63,7 +92,13 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
-	w := workers.NewManager(cfg, workers.WithStore(store))
+	dreamSvc := dream.NewService(store, indexSvc)
+	w := workers.NewManager(cfg,
+		workers.WithStore(store),
+		workers.WithHandler(promotion.JobTypeScore, promotion.NewScoreHandler(store, store)),
+		workers.WithHandler(promotion.JobTypeConsolidate, promotion.NewConsolidateHandler(store)),
+		workers.WithHandler(dream.JobTypeCycle, dream.NewWorkerHandler(dreamSvc, dream.Options{Limit: 500, ClusterMinSize: 2, StaleDays: 45, ApplyRetirement: true})),
+	)
 	if err := w.Start(ctx); err != nil {
 		log.Fatalf("start workers: %v", err)
 	}

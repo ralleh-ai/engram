@@ -81,6 +81,17 @@ func (c *Client) Upsert(ctx context.Context, points []Point) error {
 	return err
 }
 
+func (c *Client) CollectionExists(ctx context.Context) (bool, error) {
+	_, err := c.do(ctx, http.MethodGet, fmt.Sprintf("/collections/%s", url.PathEscape(c.collection)), nil)
+	if err != nil {
+		if strings.Contains(err.Error(), "status=404") {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
 func (c *Client) Search(ctx context.Context, vector []float32, limit int, filter map[string]any) ([]SearchResult, error) {
 	if limit <= 0 {
 		limit = 10
