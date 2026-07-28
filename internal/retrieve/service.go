@@ -71,6 +71,18 @@ type graphSearcher interface {
 	Graph(ctx context.Context, objectID string, depth, limit int) (GraphResponse, error)
 }
 
+// Reranker re-scores the top-k hybrid candidate set for a query. See
+// internal/rerank for the pluggable implementations (no-op passthrough,
+// HTTP-based reranker). Kept as a local interface here to avoid an import
+// cycle between internal/retrieve and internal/rerank.
+type Reranker interface {
+	Rerank(ctx context.Context, query string, candidates []SearchResult) ([]SearchResult, error)
+}
+
+// rerankCandidateWindow is how many top hybrid results are handed to the
+// reranker for re-scoring before trimming down to the requested Limit.
+const rerankCandidateWindow = 20
+
 type Service struct {
 	memory   memorySearcher
 	getter   memoryGetter
@@ -78,6 +90,7 @@ type Service struct {
 	semantic semanticSearcher
 	graph    graphSearcher
 	recorder latencyRecorder
+	reranker Reranker
 }
 
 func NewService(memory memorySearcher, events eventSearcher, semantic ...semanticSearcher) *Service {
@@ -99,6 +112,18 @@ func (s *Service) SetLatencyRecorder(recorder latencyRecorder) {
 		return
 	}
 	s.recorder = recorder
+}
+
+// SetReranker installs an optional reranking stage applied to the top-k
+// hybrid search results before they are returned. Passing nil is equivalent
+// to leaving reranking unconfigured (no-op passthrough); callers wiring a
+// disabled config should not call this at all, or should pass a
+// rerank.NoopReranker.
+func (s *Service) SetReranker(reranker Reranker) {
+	if s == nil {
+		return
+	}
+	s.reranker = reranker
 }
 
 func (s *Service) Search(ctx context.Context, q Query) (out Response, err error) {
@@ -148,6 +173,8 @@ func (s *Service) Search(ctx context.Context, q Query) (out Response, err error)
 		}
 		results = append(results, result)
 	}
+
+	results = s.applyRerank(ctx, q, results)
 
 	if q.IncludeEvents && s.events != nil {
 		eventLimit := q.Limit / 2
@@ -451,6 +478,46 @@ func (s *Service) Timeline(ctx context.Context, q Query, order string) (Timeline
 	}
 
 	return TimelineResponse{Entries: entries, NextCursor: nextCursor}, nil
+}
+
+// applyRerank re-scores the top rerankCandidateWindow hybrid candidates
+// using the configured Reranker (if any) and returns the re-ordered slice.
+// It is a no-op when no reranker is configured, when the query text is
+// empty, or when there are no candidates to rerank. On reranker failure it
+// degrades gracefully: it logs a diagnostic marker on the pre-rerank
+// results (rank_source="hybrid_degraded_rerank_failed") and returns the
+// original ordering unchanged, so a rerank endpoint outage never crashes or
+// silently swallows the search.
+func (s *Service) applyRerank(ctx context.Context, q Query, results []SearchResult) []SearchResult {
+	if s == nil || s.reranker == nil || len(results) == 0 || strings.TrimSpace(q.Text) == "" {
+		return results
+	}
+
+	window := len(results)
+	if window > rerankCandidateWindow {
+		window = rerankCandidateWindow
+	}
+	candidates := results[:window]
+	rest := results[window:]
+
+	reranked, err := s.reranker.Rerank(ctx, q.Text, candidates)
+	if err != nil {
+		for _, r := range candidates {
+			r["rank_source"] = "hybrid_degraded_rerank_failed"
+			r["rerank_error"] = err.Error()
+		}
+		return results
+	}
+	for _, r := range reranked {
+		if _, ok := r["rank_source"]; !ok {
+			r["rank_source"] = "hybrid"
+		}
+	}
+
+	out := make([]SearchResult, 0, len(results))
+	out = append(out, reranked...)
+	out = append(out, rest...)
+	return out
 }
 
 func scoreMemory(r SearchResult, q Query) float64 {

@@ -18,6 +18,7 @@ import (
 	"github.com/ralleh-ai/ralleh-memory/internal/ingest"
 	"github.com/ralleh-ai/ralleh-memory/internal/promotion"
 	"github.com/ralleh-ai/ralleh-memory/internal/quality"
+	"github.com/ralleh-ai/ralleh-memory/internal/rerank"
 	"github.com/ralleh-ai/ralleh-memory/internal/retrieve"
 	pgvectorstore "github.com/ralleh-ai/ralleh-memory/internal/storage/pgvector"
 	qdrantstore "github.com/ralleh-ai/ralleh-memory/internal/storage/qdrant"
@@ -100,6 +101,20 @@ func main() {
 	governSvc := govern.NewService(store, indexSvc)
 	retrieveSvc := retrieve.NewService(store, store, indexSvc)
 	retrieveSvc.SetLatencyRecorder(quality.NewLatencyRecorder(store))
+	if cfg.Retrieval.Rerank.Enabled {
+		reranker, err := rerank.NewReranker(rerank.Config{
+			Enabled:   cfg.Retrieval.Rerank.Enabled,
+			Provider:  cfg.Retrieval.Rerank.Provider,
+			BaseURL:   cfg.Retrieval.Rerank.BaseURL,
+			Model:     cfg.Retrieval.Rerank.Model,
+			APIKey:    cfg.Retrieval.Rerank.APIKey,
+			TimeoutMs: cfg.Retrieval.Rerank.TimeoutMs,
+		})
+		if err != nil {
+			log.Fatalf("init rerank stage: %v", err)
+		}
+		retrieveSvc.SetReranker(reranker)
+	}
 	qualitySvc := quality.NewService(store)
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

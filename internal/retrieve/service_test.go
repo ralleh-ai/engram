@@ -285,3 +285,120 @@ func TestTimelineCombinesMemoryAndEvents(t *testing.T) {
 		t.Fatalf("expected event citations in timeline")
 	}
 }
+
+// fakeReranker records the query/candidates it was called with and returns a
+// configurable reordered slice or error.
+type fakeReranker struct {
+	called   bool
+	gotQuery string
+	gotCount int
+	reorder  func([]SearchResult) []SearchResult
+	err      error
+}
+
+func (f *fakeReranker) Rerank(_ context.Context, query string, candidates []SearchResult) ([]SearchResult, error) {
+	f.called = true
+	f.gotQuery = query
+	f.gotCount = len(candidates)
+	if f.err != nil {
+		return candidates, f.err
+	}
+	if f.reorder != nil {
+		return f.reorder(candidates), nil
+	}
+	return candidates, nil
+}
+
+func TestSearchRerankChangesOrder(t *testing.T) {
+	svc := NewService(
+		fakeMemorySearcher{results: []map[string]any{
+			{"object_id": "mem-1", "content": "first"},
+			{"object_id": "mem-2", "content": "second"},
+		}},
+		nil,
+	)
+	reranker := &fakeReranker{
+		reorder: func(in []SearchResult) []SearchResult {
+			// Reverse order.
+			out := make([]SearchResult, len(in))
+			for i, r := range in {
+				out[len(in)-1-i] = r
+			}
+			return out
+		},
+	}
+	svc.SetReranker(reranker)
+
+	resp, err := svc.Search(context.Background(), Query{Text: "find", Limit: 5})
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if !reranker.called {
+		t.Fatalf("expected reranker to be called")
+	}
+	if reranker.gotQuery != "find" {
+		t.Fatalf("expected query 'find', got %q", reranker.gotQuery)
+	}
+	if len(resp.Results) != 2 {
+		t.Fatalf("expected 2 results, got %d", len(resp.Results))
+	}
+	if resp.Results[0]["object_id"] != "mem-2" {
+		t.Fatalf("expected reversed order (mem-2 first), got %v", resp.Results[0]["object_id"])
+	}
+	if resp.Results[0]["rank_source"] != "hybrid" {
+		t.Fatalf("expected rank_source=hybrid on reranked result, got %v", resp.Results[0]["rank_source"])
+	}
+}
+
+func TestSearchNoRerankerIsPassthrough(t *testing.T) {
+	svc := NewService(
+		fakeMemorySearcher{results: []map[string]any{
+			{"object_id": "mem-1", "content": "first"},
+			{"object_id": "mem-2", "content": "second"},
+		}},
+		nil,
+	)
+	// No SetReranker call: default no-op passthrough behavior.
+	resp, err := svc.Search(context.Background(), Query{Text: "find", Limit: 5})
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if resp.Results[0]["object_id"] != "mem-1" {
+		t.Fatalf("expected original order preserved, got %v", resp.Results[0]["object_id"])
+	}
+	if _, ok := resp.Results[0]["rank_source"]; ok {
+		t.Fatalf("expected no rank_source field when reranker is not configured, got %v", resp.Results[0]["rank_source"])
+	}
+}
+
+func TestSearchRerankErrorDegradesGracefully(t *testing.T) {
+	svc := NewService(
+		fakeMemorySearcher{results: []map[string]any{
+			{"object_id": "mem-1", "content": "first"},
+			{"object_id": "mem-2", "content": "second"},
+		}},
+		nil,
+	)
+	reranker := &fakeReranker{err: context.DeadlineExceeded}
+	svc.SetReranker(reranker)
+
+	resp, err := svc.Search(context.Background(), Query{Text: "find", Limit: 5})
+	if err != nil {
+		t.Fatalf("expected search to succeed despite rerank failure, got err: %v", err)
+	}
+	if !reranker.called {
+		t.Fatalf("expected reranker to be called")
+	}
+	if len(resp.Results) != 2 {
+		t.Fatalf("expected 2 results (pre-rerank ordering preserved), got %d", len(resp.Results))
+	}
+	if resp.Results[0]["object_id"] != "mem-1" {
+		t.Fatalf("expected pre-rerank order preserved on failure, got %v", resp.Results[0]["object_id"])
+	}
+	if resp.Results[0]["rank_source"] != "hybrid_degraded_rerank_failed" {
+		t.Fatalf("expected degraded rank_source marker, got %v", resp.Results[0]["rank_source"])
+	}
+	if _, ok := resp.Results[0]["rerank_error"]; !ok {
+		t.Fatalf("expected rerank_error diagnostic field on failure")
+	}
+}

@@ -24,6 +24,7 @@ type Config struct {
 	Quality   QualityConfig   `yaml:"quality"`
 	Retention RetentionConfig `yaml:"retention"`
 	Embedding EmbeddingConfig `yaml:"embedding"`
+	Retrieval RetrievalConfig `yaml:"retrieval"`
 }
 
 type ServerConfig struct {
@@ -85,6 +86,26 @@ type EmbeddingConfig struct {
 	Model    string `yaml:"model"`
 	BaseURL  string `yaml:"base_url"`
 	APIKey   string `yaml:"api_key"`
+}
+
+// RetrievalConfig groups configuration for the retrieval pipeline that runs
+// on top of hybrid (vector + FTS + recency/confidence) search, such as the
+// optional rerank stage.
+type RetrievalConfig struct {
+	Rerank RerankConfig `yaml:"rerank"`
+}
+
+// RerankConfig selects and configures the optional reranking stage applied
+// to the top-k hybrid search results. It defaults to disabled (no-op
+// passthrough, existing behavior unchanged) when Enabled is false or unset.
+// See internal/rerank for the wire contract of the "http" provider.
+type RerankConfig struct {
+	Enabled   bool   `yaml:"enabled"`
+	Provider  string `yaml:"provider"` // "http" (only supported provider today)
+	BaseURL   string `yaml:"base_url"`
+	Model     string `yaml:"model"`
+	APIKey    string `yaml:"api_key"`
+	TimeoutMs int    `yaml:"timeout_ms"`
 }
 
 func Load(path string) (Config, error) {
@@ -153,6 +174,12 @@ func (c *Config) ApplyEnv() {
 	setString(&c.Embedding.Model, "RALLEH_MEMORY_EMBEDDING_MODEL")
 	setString(&c.Embedding.BaseURL, "RALLEH_MEMORY_EMBEDDING_BASE_URL")
 	setString(&c.Embedding.APIKey, "RALLEH_MEMORY_EMBEDDING_API_KEY")
+	setBool(&c.Retrieval.Rerank.Enabled, "RALLEH_MEMORY_RERANK_ENABLED")
+	setString(&c.Retrieval.Rerank.Provider, "RALLEH_MEMORY_RERANK_PROVIDER")
+	setString(&c.Retrieval.Rerank.BaseURL, "RALLEH_MEMORY_RERANK_BASE_URL")
+	setString(&c.Retrieval.Rerank.Model, "RALLEH_MEMORY_RERANK_MODEL")
+	setString(&c.Retrieval.Rerank.APIKey, "RALLEH_MEMORY_RERANK_API_KEY")
+	setInt(&c.Retrieval.Rerank.TimeoutMs, "RALLEH_MEMORY_RERANK_TIMEOUT_MS")
 }
 
 func (c Config) Validate() error {
@@ -232,6 +259,19 @@ func (c Config) Validate() error {
 		}
 	default:
 		return fmt.Errorf("embedding.provider is not supported: %q (expected hash|ollama|openai_compatible)", c.Embedding.Provider)
+	}
+	if c.Retrieval.Rerank.Enabled {
+		switch strings.ToLower(strings.TrimSpace(c.Retrieval.Rerank.Provider)) {
+		case "", "http":
+			if strings.TrimSpace(c.Retrieval.Rerank.BaseURL) == "" {
+				return fmt.Errorf("retrieval.rerank.base_url is required when retrieval.rerank.enabled=true")
+			}
+		default:
+			return fmt.Errorf("retrieval.rerank.provider is not supported: %q (expected http)", c.Retrieval.Rerank.Provider)
+		}
+		if c.Retrieval.Rerank.TimeoutMs < 0 {
+			return fmt.Errorf("retrieval.rerank.timeout_ms must be >= 0")
+		}
 	}
 	return nil
 }

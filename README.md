@@ -156,6 +156,15 @@ embedding:
   model: ""                  # required for ollama/openai_compatible, e.g. "nomic-embed-text"
   base_url: ""               # required for ollama/openai_compatible, e.g. "http://127.0.0.1:11434"
   api_key: ""                # optional bearer token, used by openai_compatible
+
+retrieval:
+  rerank:
+    enabled: false           # optional rerank stage on top-k hybrid results; no-op passthrough when false
+    provider: "http"         # only "http" supported today
+    base_url: ""             # required when enabled, e.g. "http://127.0.0.1:9000/rerank"
+    model: ""                 # optional model hint forwarded to the endpoint
+    api_key: ""               # optional bearer token
+    timeout_ms: 5000            # optional, defaults to 5000
 ```
 
 ### Embedding provider configuration
@@ -178,6 +187,71 @@ To use real embeddings, set `embedding.provider` to one of:
 Misconfiguration (an unsupported provider name, or a real provider missing `base_url`/
 `model`) fails fast at startup/config-load time rather than silently falling back to hash
 embeddings.
+
+### Rerank stage (optional)
+
+By default, hybrid search (vector + FTS + recency/confidence weighting) results are
+returned as-is. Ralleh Memory optionally supports an extra reranking stage that
+re-scores the top ~20 hybrid candidates down to the requested `limit` using a
+pluggable `Reranker` (`internal/rerank`). It is **disabled by default** and, when
+disabled or unconfigured, behaves as an exact no-op passthrough — existing search
+ordering and response shape are unaffected.
+
+Enable it via config:
+
+```yaml
+retrieval:
+  rerank:
+    enabled: false          # set true to enable
+    provider: "http"        # only supported provider today
+    base_url: ""            # required when enabled, e.g. "http://127.0.0.1:9000/rerank"
+    model: ""                # optional model hint forwarded to the endpoint
+    api_key: ""              # optional bearer token
+    timeout_ms: 5000          # optional, defaults to 5000
+```
+
+Or via environment overrides: `RALLEH_MEMORY_RERANK_ENABLED`, `RALLEH_MEMORY_RERANK_PROVIDER`,
+`RALLEH_MEMORY_RERANK_BASE_URL`, `RALLEH_MEMORY_RERANK_MODEL`, `RALLEH_MEMORY_RERANK_API_KEY`,
+`RALLEH_MEMORY_RERANK_TIMEOUT_MS`.
+
+**Wire contract (provider `http`, generic/vendor-agnostic):**
+
+Ralleh Memory `POST`s to `retrieval.rerank.base_url` with:
+
+```json
+{
+  "model": "<optional model name>",
+  "query": "<search query text>",
+  "candidates": [
+    {"id": "0", "text": "<candidate 1 text>"},
+    {"id": "1", "text": "<candidate 2 text>"}
+  ]
+}
+```
+
+The endpoint may respond with either of two accepted forms:
+
+- **Scores form** — one score per candidate, in request order:
+  `{"scores": [0.83, 0.12, 0.51]}` (results are then sorted descending by score).
+- **Results form** — an explicit reordering with optional per-item scores, referencing
+  the `id` values sent in the request:
+  `{"results": [{"id": "2", "score": 0.91}, {"id": "0", "score": 0.44}]}`.
+
+Any Bearer-token-authenticated HTTP service implementing this contract can be used —
+no single vendor is hardcoded.
+
+**Graceful degradation:** if the rerank endpoint is unreachable, returns a non-2xx
+status, or returns a malformed/unrecognized response body, Ralleh Memory does **not**
+fail the search. It logs a clear diagnostic and falls back to the pre-rerank hybrid
+ordering for that request. Search results carry diagnostic fields consistent with
+existing retrieval diagnostics (`rank_score`/`retrieval_source`):
+
+- `rank_source: "hybrid"` — reranker configured and succeeded (see also `rerank_score`
+  per result).
+- `rank_source: "hybrid_degraded_rerank_failed"` plus a `rerank_error` string — reranker
+  configured but failed for this request; pre-rerank ordering was preserved.
+- No `rank_source` field at all — reranking is disabled/unconfigured (default,
+  unchanged behavior).
 
 Supported environment overrides:
 
@@ -203,6 +277,12 @@ Supported environment overrides:
 - `RALLEH_MEMORY_EMBEDDING_MODEL`
 - `RALLEH_MEMORY_EMBEDDING_BASE_URL`
 - `RALLEH_MEMORY_EMBEDDING_API_KEY`
+- `RALLEH_MEMORY_RERANK_ENABLED`
+- `RALLEH_MEMORY_RERANK_PROVIDER`
+- `RALLEH_MEMORY_RERANK_BASE_URL`
+- `RALLEH_MEMORY_RERANK_MODEL`
+- `RALLEH_MEMORY_RERANK_API_KEY`
+- `RALLEH_MEMORY_RERANK_TIMEOUT_MS`
 
 ## Production security recommendations
 

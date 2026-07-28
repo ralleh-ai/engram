@@ -338,6 +338,32 @@ Follow-ups (separate slices, not in this commit):
 - 10.3 dedup + contradiction flagging in dream/promotion consolidation.
 - 10.4 batched + hash-cached embedding upserts for reindex, with corpus-size benchmarks.
 
+### 2026-07-28 — 10.2 Rerank stage
+
+Completed:
+- Added `internal/rerank/rerank.go`: `Reranker` interface (`Rerank(ctx, query, candidates) ([]retrieve.SearchResult, error)`), `NoopReranker` (default passthrough), `Config` + `NewReranker(cfg)` factory selecting `http` (only supported provider) when `Enabled` is true, and `HTTPReranker`, a generic HTTP-based implementation with a documented wire contract (POST query + `{id, text}` candidates; accepts either a `scores` array aligned to request order, or an explicit `results` array of `{id, score}` reorderings) so no single vendor is hardcoded.
+- `HTTPReranker.Rerank` degrades gracefully on any transport error, non-2xx status, or malformed/mismatched response: it returns the original pre-rerank candidate ordering unchanged plus a wrapped error, never crashing or silently swallowing the failure.
+- `internal/retrieve/service.go`: added a local `Reranker` interface (avoids an import cycle with `internal/rerank`), `Service.SetReranker(...)`, and an `applyRerank` step in `Search` that hands the top ~20 (`rerankCandidateWindow`) hybrid (vector + FTS/memory) results to the configured reranker before the existing event-append/limit logic runs. Consistent with the existing `rank_score`/`retrieval_source` diagnostic pattern: successful reranking tags results `rank_source: "hybrid"` (plus `rerank_score` per item); reranker failure tags the pre-rerank results `rank_source: "hybrid_degraded_rerank_failed"` plus a `rerank_error` string and preserves the original ordering; when no reranker is configured (default), no `rank_source` field is added at all and behavior is byte-for-byte unchanged from before this slice.
+- Added `RetrievalConfig`/`RerankConfig` to `internal/config/config.go` with YAML tag `retrieval.rerank`, `ApplyEnv()` reading `RALLEH_MEMORY_RERANK_{ENABLED,PROVIDER,BASE_URL,MODEL,API_KEY,TIMEOUT_MS}`, and `Validate()` requiring `base_url` when `retrieval.rerank.enabled=true` and rejecting unsupported provider names — mirroring the `EmbeddingConfig` pattern from 10.1.
+- Wired reranker construction into `cmd/rmemd/main.go`: when `cfg.Retrieval.Rerank.Enabled` is true, constructs the configured reranker (fatal on misconfiguration, consistent with other startup init failures) and calls `retrieveSvc.SetReranker(...)`; when disabled (default), `SetReranker` is never called, so `Service.reranker` stays `nil` and `applyRerank` is a no-op passthrough.
+- Added `internal/rerank/rerank_test.go`: `httptest`-mocked coverage for `NewReranker` provider selection (disabled → noop, unknown provider error, http missing base_url error), the scores-form and results-form response parsing (including per-item reordering and score propagation), endpoint-failure graceful degradation (500 status), malformed-response graceful degradation, scores-length-mismatch graceful degradation, and empty-candidates no-op.
+- Added `internal/retrieve/service_test.go` coverage using a `fakeReranker`: reranking changes result order and tags `rank_source: "hybrid"`; no reranker configured is an exact passthrough with no `rank_source` field added; reranker error degrades gracefully to the pre-rerank ordering with `rank_source: "hybrid_degraded_rerank_failed"` and a `rerank_error` diagnostic, without failing `Search`.
+- Updated `README.md`: added a `retrieval.rerank` YAML block to the example config, a new "Rerank stage (optional)" section documenting the wire contract (scores form / results form), graceful-degradation behavior, and diagnostic `rank_source` values, and the six new `RALLEH_MEMORY_RERANK_*` environment overrides in the supported-overrides list.
+
+Verification:
+- `gofmt -l` clean on all files touched this slice (same pre-existing unformatted files noted in the 10.1 entry above were left untouched, out of scope for this slice; a concurrent in-progress slice in this shared worktree was also touching unrelated `internal/dream`/`internal/storage/sqlite` embedding-cache files at the time of this work — not touched or reviewed by this slice).
+- `go build ./...` — pass.
+- `go vet ./...` — pass.
+- `go test ./...` — pass, all packages (including the pre-existing `cmd/rmemctl TestRunDreamCycleEnqueueAndDoctor` test, which passed on this run).
+- `go test -race ./...` — pass, all packages.
+- `make build` — pass.
+- `staticcheck`/`govulncheck`: not installed in this environment; skipped, consistent with the same gap noted in the Milestone 9/10.1 entries.
+- Committed to local branch `modernization-1-4` (not pushed, not merged).
+
+Follow-ups (separate slices, not in this commit):
+- 10.3 dedup + contradiction flagging in dream/promotion consolidation.
+- 10.4 batched + hash-cached embedding upserts for reindex, with corpus-size benchmarks.
+
 ## Iteration log
 
 ### 2026-07-28 — 9.1 Search integrity: hash provider mislabeling
