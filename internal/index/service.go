@@ -16,17 +16,45 @@ type Embedder interface {
 	Embed(text string) []float32
 }
 
+// hashFallbackDetector is implemented by embedding providers that can report
+// whether they are the degraded hash-based fallback (as opposed to a real
+// semantic embedding model). See embedding.HashProvider.
+type hashFallbackDetector interface {
+	IsHashFallback() bool
+}
+
 type Service struct {
 	vectors    longterm.Store
 	embedder   Embedder
 	vectorSize int
+	isHashOnly bool
 }
 
 func NewService(vectors longterm.Store, embedder Embedder, vectorSize int) *Service {
 	if vectorSize <= 0 {
 		vectorSize = embedding.HashVectorSize
 	}
-	return &Service{vectors: vectors, embedder: embedder, vectorSize: vectorSize}
+	isHashOnly := false
+	if d, ok := embedder.(hashFallbackDetector); ok {
+		isHashOnly = d.IsHashFallback()
+	}
+	return &Service{vectors: vectors, embedder: embedder, vectorSize: vectorSize, isHashOnly: isHashOnly}
+}
+
+// UsesHashFallback reports whether this index service's embedder is the
+// degraded hash-based fallback rather than a real semantic embedding model.
+func (s *Service) UsesHashFallback() bool {
+	return s != nil && s.isHashOnly
+}
+
+// RetrievalSourceLabel returns the retrieval_source value that accurately
+// reflects the backing store and embedder. It never claims "semantic" when
+// the hash fallback embedder is in use.
+func (s *Service) RetrievalSourceLabel(storeLabel string) string {
+	if s.UsesHashFallback() {
+		return storeLabel + "_hash_fallback"
+	}
+	return storeLabel
 }
 
 func (s *Service) Ensure(ctx context.Context) error {
@@ -93,8 +121,14 @@ func (s *Service) SearchSemantic(ctx context.Context, q retrieve.Query) ([]retri
 			citationsList = append(citationsList, citations.Make("source_ref", ref))
 		}
 		payload["rank_score"] = result.Score
-		payload["semantic_score"] = result.Score
-		payload["retrieval_source"] = "qdrant"
+		if s.UsesHashFallback() {
+			payload["semantic_score"] = nil
+			payload["lexical_hash_score"] = result.Score
+			payload["retrieval_source"] = s.RetrievalSourceLabel("vector_store")
+		} else {
+			payload["semantic_score"] = result.Score
+			payload["retrieval_source"] = s.RetrievalSourceLabel("qdrant")
+		}
 		payload["citations"] = citationsList
 		out = append(out, payload)
 	}

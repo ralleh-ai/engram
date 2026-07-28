@@ -56,6 +56,26 @@ func newAPITestServer(t *testing.T) *apiTestServer {
 	return ts
 }
 
+func TestMemoryAPIMalformedQueryParamsReturn400(t *testing.T) {
+	ts := newAPITestServer(t)
+	client := ts.server.Client()
+
+	cases := []struct {
+		name string
+		path string
+	}{
+		{"search limit", "/v1/memory/search?q=test&limit=not-a-number"},
+		{"search min_confidence", "/v1/memory/search?q=test&min_confidence=not-a-number"},
+		{"graph depth", "/v1/memory/graph/mem-1?depth=not-a-number"},
+		{"graph limit", "/v1/memory/graph/mem-1?limit=not-a-number"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			doRaw(t, client, http.MethodGet, ts.server.URL+tc.path, nil, http.StatusBadRequest)
+		})
+	}
+}
+
 func TestMemoryAPIIntegrationLifecycle(t *testing.T) {
 	ts := newAPITestServer(t)
 	client := ts.server.Client()

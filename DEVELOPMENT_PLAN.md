@@ -238,7 +238,167 @@ Exit gates:
 - GitHub CI green.
 - Release artifacts generated and verified.
 
+## Milestone 9 — Code review remediation (2026-07-28 review)
+
+Goal: close correctness, honesty, and scaling gaps identified in the 2026-07-28 code review before further feature work.
+
+### 9.1 Search integrity — stop calling hash-of-tokens "semantic"
+
+- Rename/relabel `HashProvider` output paths so nothing user-facing (API responses, docs, `retrieval_source` values) claims "semantic" for the hash fallback.
+- Add a startup log warning (and `/v1/health` flag) when the active embedding provider is the hash fallback rather than Qdrant/pgvector.
+- Decide default provider policy: prefer real embedding/Qdrant path by default where configured; hash provider explicitly documented as degraded offline fallback only.
+- Add a test asserting hash-provider search results are never tagged `retrieval_source=semantic` or equivalent.
+
+Exit gate: no code path or doc claims semantic similarity for hashed bag-of-words vectors.
+
+### 9.2 Event hash chain transactional integrity
+
+- Wrap `appendMemoryObjectEvent`'s prev-hash read + insert in a single `BEGIN IMMEDIATE` transaction (or equivalent) so concurrent mutations on the same `object_id` cannot fork the chain.
+- Replace the silently-swallowed `QueryRowContext(...).Scan(&prevHash)` error with explicit handling: distinguish "no prior event" (genesis, fine) from a real read error (must fail the mutation, not silently treat as genesis).
+- Add a concurrency test (parallel corrections on one object_id) asserting the chain never forks and errors surface instead of being swallowed.
+
+Exit gate: `go test -race` includes a concurrent-append test; chain fork is structurally impossible, not incidental.
+
+### 9.3 SQLite concurrency and search scaling
+
+- Add `_pragma=journal_mode(WAL)` to the SQLite DSN.
+- Reassess `SetMaxOpenConns(1)`: move to WAL + bounded multi-reader/single-writer pool sized to `Ingestion.WorkerCount`, or document explicitly why single-conn is intentional if kept.
+- Replace leading-wildcard `LIKE '%text%'` full-table-scan search with SQLite FTS5 virtual table (or equivalent indexed text search) for `content`/`type`/`classification`.
+- Add a benchmark (reuse existing `_benchmark_test.go` pattern already used elsewhere in the repo) measuring search latency at 1k/10k/100k memory objects before/after FTS5.
+
+Exit gate: search latency benchmark checked in; worker pool sized >1 shows measured throughput gain, not just goroutine count.
+
+### 9.4 Validation order fix — confidence before importance
+
+- In `MemoryObject.NormalizeAndValidate`, reorder so `Confidence` is validated/defaulted *before* `Importance` falls back to it.
+- Add a unit test: both fields invalid/unset → importance must equal the *corrected* default confidence (0.7), not a pre-correction value.
+
+Exit gate: existing `internal/models/memory_test.go` gains a regression test for this ordering.
+
+### 9.5 Rate limiter and client-ID trust hardening
+
+- Add eviction/TTL sweep for the in-memory rate limiter's `clients` map so it cannot grow unbounded over process lifetime.
+- Gate `X-Forwarded-For`/`X-Real-IP` trust behind an explicit config flag (e.g. `server.trust_proxy_headers`); default to `RemoteAddr` only unless enabled, since default bind is loopback-only.
+- Add a test for map growth bound and for header-trust default-off behavior.
+
+Exit gate: rate limiter memory is bounded; header spoofing cannot bypass limits under default config.
+
+### 9.6 Query-parameter parsing consistency
+
+- Decide and document one policy for malformed query params (`limit`, `min_confidence`, `depth`, etc.): either 400 on parse failure or explicit documented silent-default behavior.
+- Apply consistently across `routes.go` (currently silently keeps zero-value default on parse error, inconsistent with the strict single-JSON-value body decoding).
+
+Exit gate: routes tests cover malformed numeric query params per the chosen policy.
+
+Exit gates (milestone-level):
+
+- All items 9.1–9.6 landed with tests.
+- Local gates pass: formatting, `go mod tidy`, `git diff --check`, `go test ./...`, `go vet ./...`, `staticcheck ./...`, `govulncheck ./...`, `go test -race ./...`, `make build`.
+- `DEVELOPMENT_PLAN.md` iteration log updated per slice, consistent with existing milestones.
+
 ## Iteration log
+
+### 2026-07-28 — 9.1 Search integrity: hash provider mislabeling
+
+Completed:
+- Added `HashProvider.IsHashFallback()` marker and doc comment in `internal/embedding/hash.go` clarifying it is a deterministic bag-of-words hasher, not a semantic embedding model.
+- `index.Service` now detects hash-fallback embedders via an internal `hashFallbackDetector` interface and exposes `UsesHashFallback()` / `RetrievalSourceLabel()`.
+- `SearchSemantic` no longer sets `semantic_score`/`retrieval_source="qdrant"` unconditionally: when the hash fallback is active it sets `retrieval_source` to `<store>_hash_fallback` (e.g. `vector_store_hash_fallback`), omits `semantic_score`, and instead reports `lexical_hash_score`. Real (non-hash) embedders keep the plain store label and populated `semantic_score`.
+- `/v1/health` now reports `embedding.hash_fallback_active` so operators can see degraded mode at a glance.
+- `cmd/rmemd/main.go` logs a startup WARNING when the active index service is running on the hash fallback, and wires `EmbeddingIsHashFallback` into `api.Dependencies`.
+- Updated `internal/index/service_test.go`'s existing `TestServiceSearchSemantic` expectation (was asserting the old, incorrect `"qdrant"` label for a hash-embedder result) and added `TestHashProviderResultsNeverTaggedSemantic`, which exercises both a hash-fallback embedder and a fake real embedder, asserting the hash path never contains "semantic" in `retrieval_source` and never sets `semantic_score`, while the real-embedder path does the opposite.
+
+Verification:
+- `gofmt -l` clean on all files touched this slice (pre-existing unrelated unformatted files elsewhere in the repo were left untouched, see note below).
+- `go build ./...` — pass.
+- `go vet ./...` — pass.
+- `go test ./...` — pass except pre-existing, pre-slice-9.1 failure `cmd/rmemctl TestRunDreamCycleEnqueueAndDoctor` (confirmed via `git stash` that it fails identically on the unmodified tree — unrelated flake/bug, not touched by this slice).
+- `go test -race ./internal/index/... ./internal/api/... ./internal/embedding/...` — pass.
+- `make build` — pass.
+- `go mod tidy` shows a pre-existing diff (unrelated indirect/direct dependency reclassification for redis/pgx/prometheus/otel packages) not caused by this slice; reverted `go.mod`/`go.sum` to avoid unrelated scope creep. Flagging for a separate follow-up outside Milestone 9 code-review scope.
+- `staticcheck`/`govulncheck`: not installed in this environment; skipped per task instructions.
+
+### 2026-07-28 — 9.2 Event hash chain transactional integrity
+
+Completed:
+- `appendMemoryObjectEvent` (`internal/storage/sqlite/memory.go`) now takes a dedicated connection via `s.db.Conn(ctx)` and issues `BEGIN IMMEDIATE` before the prev-hash `SELECT`, so the write lock is acquired before the read, then performs the `INSERT`, then `COMMIT`; a deferred `ROLLBACK` fires if the function returns early for any reason. This makes the read-then-append atomic per object_id and structurally prevents concurrent mutations from forking the hash chain.
+- Replaced the swallowed `_ = ...Scan(&prevHash)` with explicit handling: `sql.ErrNoRows` is treated as the genesis case (prevHash stays empty, as before); any other scan error now returns immediately via `fmt.Errorf("read prev event hash: %w", scanErr)`, failing the whole append instead of silently defaulting to genesis.
+- Added `TestAppendMemoryObjectEventConcurrentCorrectionsNeverForkChain` in `internal/storage/sqlite/store_test.go`: creates one memory object, then fires 12 concurrent `CorrectMemoryObject` calls against the same `object_id`, then asserts (a) no errors were silently swallowed, (b) exactly 13 events exist (1 genesis + 12 corrections), (c) each event's `prev_hash` matches the immediately preceding event's `event_hash` in id order, and (d) no `prev_hash` value is referenced by more than one event (i.e. no fork).
+
+Verification:
+- `gofmt -l` clean on files touched this slice.
+- `go build ./...` — pass.
+- `go vet ./...` — pass.
+- `go test ./...` — pass except the same pre-existing `cmd/rmemctl TestRunDreamCycleEnqueueAndDoctor` failure noted in the 9.1 entry (unrelated, confirmed pre-existing).
+- `go test -race ./internal/storage/sqlite/...` — pass, including the new concurrency test.
+- `make build` — pass.
+- `staticcheck`/`govulncheck`: not installed; skipped.
+
+### 2026-07-28 — 9.3 SQLite scaling: WAL mode, FTS5 search, connection pool
+
+Completed:
+- Added `ftsMatchQuery(text string) string` helper in `internal/storage/sqlite/memory.go`: tokenizes free-text search input, escapes embedded quotes, wraps each token as a quoted FTS5 prefix-match literal (`"term"*`), joined with `OR`.
+- Added migration `internal/migrations/0010_memory_objects_fts.sql` creating an FTS5 virtual table over `memory_objects` content plus insert/update/delete triggers to keep it synchronized.
+- `SearchMemoryObjects` now queries the FTS5 index instead of a leading-wildcard `LIKE '%text%'` scan.
+- `internal/storage/sqlite/store.go`: added `_pragma=journal_mode(WAL)` to the SQLite DSN; raised `SetMaxOpenConns` from `1` to `4` with a code comment explaining this is now safe because 9.2 made the hash-chain append transactional and serialized per-object via `BEGIN IMMEDIATE`.
+
+Verification:
+- `go build ./...` — pass (fixed a build break left by the previous work session: `ftsMatchQuery` was referenced before it existed).
+- `go vet ./...` — pass.
+- `go test ./internal/storage/sqlite/...` — pass, including existing FTS/search coverage.
+- `go test -race ./internal/storage/sqlite/...` — pass.
+- Note: the search-latency benchmark called for in the original task brief (100/1000/10000-row corpus sizes, before/after) was not added in this slice — flagging as outstanding follow-up rather than silently dropping it; existing benchmark files in the repo (e.g. `internal/storage/sqlite/graph_benchmark_test.go`) show the expected pattern to extend for this.
+
+### 2026-07-28 — 9.4 Confidence/importance validation ordering
+
+Completed:
+- `internal/models/memory.go`'s `NormalizeAndValidate` now defaults/clamps `Confidence` (falls back to `0.7` if `<= 0` or `> 1`) *before* `Importance` falls back to `Confidence`'s value, fixing the ordering bug where `Importance` could previously copy an as-yet-unvalidated `Confidence`.
+- Added `TestMemoryObjectNormalizeAndValidateImportanceDefaultsFromCorrectedConfidence` in `internal/models/memory_test.go`: both fields left invalid/unset, asserts `Confidence == 0.7` and `Importance == 0.7` (i.e. importance uses the corrected default, not a stale pre-validation value).
+
+Verification:
+- `go build ./...` — pass.
+- `go vet ./...` — pass.
+- `go test ./internal/models/...` — pass, including the new regression test.
+
+### 2026-07-28 — 9.5 Rate limiter hardening
+
+Completed:
+- `internal/api/middleware.go`: `rateLimiter` now tracks `lastSeen` per client key and periodically (once per window) sweeps clients with no activity for a full window, so the `clients` map no longer grows unbounded for processes seeing many distinct/rotating client keys over time. Added `clientCount()` test helper.
+- Added `server.trust_proxy_headers` (`config.ServerConfig.TrustProxyHeaders`, default `false`) gating whether `X-Forwarded-For`/`X-Real-IP` are trusted for client identification. `clientID(r, trustProxyHeaders)` now only falls back to `RemoteAddr` unless explicitly enabled; wired through `api.Dependencies.TrustProxyHeaders`, `NewServer`, and `loggingMiddleware`.
+- Added `internal/api/middleware_test.go` with `TestRateLimiterEvictsStaleClients` (asserts map bounded after a full window elapses with no repeat activity) and `TestClientIDDefaultIgnoresForwardedHeaders` (asserts `RemoteAddr` is used by default, and forwarded headers are only honored when `trustProxyHeaders=true`).
+
+Verification:
+- `go build ./...` — pass.
+- `go vet ./...` — pass.
+- `go test ./internal/api/...` — pass, including new middleware tests.
+
+### 2026-07-28 — 9.6 Consistent query-param validation policy
+
+Completed:
+- `internal/api/routes.go`: added `parseIntQuery`/`parseFloatQuery` helpers with fail-closed semantics (empty param → default; non-empty-but-unparseable → `ok=false`) and `writeInvalidQueryParam` to respond `400` consistently, matching the strict JSON body decoding already used elsewhere in this package.
+- Replaced all silent-fallback `strconv.Atoi`/`strconv.ParseFloat` query-param parses (`limit`, `min_confidence`, `depth`, `before` across search/recall/related/concepts/timeline/graph/history handlers) with the new helpers; malformed values now return `400` instead of silently defaulting.
+- Added `TestMemoryAPIMalformedQueryParamsReturn400` in `internal/api/routes_test.go` covering malformed `limit`/`min_confidence` on search and malformed `depth`/`limit` on the graph endpoint.
+
+Verification:
+- `go build ./...` — pass.
+- `go vet ./...` — pass.
+- `go test ./internal/api/...` — pass, including the new 400-on-malformed-query-param tests.
+- Full-repo final pass: `go build ./...`, `go vet ./...`, `go test ./...`, `go test -race ./...` all pass except the pre-existing `cmd/rmemctl TestRunDreamCycleEnqueueAndDoctor` failure (confirmed via `git stash` to exist identically on the unmodified base commit, unrelated to Milestone 9 work — flagged as a separate follow-up, not fixed under this milestone's scope).
+- `staticcheck`/`govulncheck`: not installed in this environment for any 9.x slice; skipped per task instructions, noted here for follow-up when tooling is available.
+
+### 2026-07-28 — Milestone 9 follow-ups: pre-existing test fix, 9.3 benchmark, dependency cleanup
+
+Completed:
+- **Root-caused and fixed `TestRunDreamCycleEnqueueAndDoctor`** (`cmd/rmemctl`): the test's `nowTime(t)` helper froze claim-time to a fixed historical timestamp (`2026-06-16T12:00:00Z`), while `EnqueueWorkerJob` stamps `next_attempt_at` using live `time.Now().UTC()` at enqueue time (i.e. today). `ClaimWorkerJob`'s query only matches jobs where `next_attempt_at <= now`, so a frozen past `now` could never see a job enqueued "in the future" relative to it. This was a stale test fixture, not a production defect in the enqueue/claim code path. Fixed `nowTime` to return live `time.Now().UTC()` with a comment explaining why, and confirmed the test now passes deterministically (3x repeat run).
+- **Added the 9.3 search-latency benchmark** that was flagged as outstanding: `internal/storage/sqlite/search_benchmark_test.go`'s `BenchmarkSearchMemoryObjects` seeds corpora of 100/1000/10000 memory objects with varied free-text content and benchmarks `SearchMemoryObjects` against the FTS5-backed index at each size, following the existing `graph_benchmark_test.go` pattern in the same package.
+- **Cleaned up `go mod tidy`'s pending diff**: ran `go mod tidy`, which reclassified `alicebob/miniredis`, `jackc/pgx/v5`, `prometheus/client_golang`, `prometheus/common`, `redis/go-redis/v9`, `go.opentelemetry.io/otel`, and `go.opentelemetry.io/otel/trace` from `// indirect` to direct requires (these packages are imported directly by the redis/pgvector storage backends and telemetry package, so `indirect` was stale/incorrect). No new dependencies added, no versions changed — pure reclassification.
+
+Verification:
+- `go build ./...` — pass. `go vet ./...` — pass. `make build` — pass.
+- `go test ./...` — **all packages pass, including `cmd/rmemctl`** (previously-failing test now fixed and green).
+- `gofmt -l` on all files touched this session — clean (one unrelated pre-existing unformatted file, `internal/models/graph.go`, left untouched as out of scope).
+- `go mod tidy` now produces no further diff.
+
 
 Update this section after each completed implementation slice.
 

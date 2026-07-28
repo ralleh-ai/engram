@@ -82,6 +82,10 @@ func main() {
 		}
 	}
 
+	if indexSvc != nil && indexSvc.UsesHashFallback() {
+		log.Printf("WARNING: active embedding provider is the hash-based fallback (bag-of-words hashing), not a real semantic embedding model; search relevance is degraded until a real embedding provider is configured")
+	}
+
 	ingestSvc := ingest.NewService(store)
 	curateSvc := curate.NewService(store, indexSvc)
 	governSvc := govern.NewService(store, indexSvc)
@@ -105,12 +109,13 @@ func main() {
 	defer w.Stop(context.Background())
 
 	srv := api.NewServer(cfg, api.Dependencies{
-		Ingest:  ingestSvc,
-		Curate:  curateSvc,
-		Govern:  governSvc,
-		Search:  retrieveSvc,
-		Quality: qualitySvc,
-		Health:  store,
+		Ingest:                  ingestSvc,
+		Curate:                  curateSvc,
+		Govern:                  governSvc,
+		Search:                  retrieveSvc,
+		Quality:                 qualitySvc,
+		Health:                  store,
+		EmbeddingIsHashFallback: indexSvc != nil && indexSvc.UsesHashFallback(),
 	})
 	if err := srv.Start(ctx); err != nil {
 		log.Fatalf("server error: %v", err)

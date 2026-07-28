@@ -26,7 +26,7 @@ func (r *statusRecorder) Write(b []byte) (int, error) {
 	return r.ResponseWriter.Write(b)
 }
 
-func loggingMiddleware(logger *slog.Logger, next http.Handler) http.Handler {
+func loggingMiddleware(logger *slog.Logger, trustProxyHeaders bool, next http.Handler) http.Handler {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -43,25 +43,28 @@ func loggingMiddleware(logger *slog.Logger, next http.Handler) http.Handler {
 			"path", r.URL.Path,
 			"status", status,
 			"duration_ms", time.Since(start).Milliseconds(),
-			"remote", clientID(r),
+			"remote", clientID(r, trustProxyHeaders),
 		)
 	})
 }
 
 type rateLimiter struct {
-	limit   int
-	window  time.Duration
-	now     func() time.Time
-	mu      sync.Mutex
-	clients map[string][]time.Time
+	limit    int
+	window   time.Duration
+	now      func() time.Time
+	mu       sync.Mutex
+	clients  map[string][]time.Time
+	lastSeen map[string]time.Time
+	lastGC   time.Time
 }
 
 func newRateLimiter(limit int, window time.Duration) *rateLimiter {
 	return &rateLimiter{
-		limit:   limit,
-		window:  window,
-		now:     time.Now,
-		clients: map[string][]time.Time{},
+		limit:    limit,
+		window:   window,
+		now:      time.Now,
+		clients:  map[string][]time.Time{},
+		lastSeen: map[string]time.Time{},
 	}
 }
 
@@ -78,6 +81,19 @@ func (l *rateLimiter) Allow(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
+	// Periodically sweep clients that have had no activity for a full
+	// window so the map does not grow unbounded over the process lifetime
+	// (e.g. many distinct/rotating source IPs over time).
+	if l.lastGC.IsZero() || now.Sub(l.lastGC) >= l.window {
+		for k, seen := range l.lastSeen {
+			if seen.Before(cutoff) {
+				delete(l.clients, k)
+				delete(l.lastSeen, k)
+			}
+		}
+		l.lastGC = now
+	}
+
 	recent := l.clients[key]
 	kept := recent[:0]
 	for _, ts := range recent {
@@ -85,6 +101,7 @@ func (l *rateLimiter) Allow(key string) bool {
 			kept = append(kept, ts)
 		}
 	}
+	l.lastSeen[key] = now
 	if len(kept) >= l.limit {
 		l.clients[key] = kept
 		return false
@@ -94,13 +111,23 @@ func (l *rateLimiter) Allow(key string) bool {
 	return true
 }
 
-func clientID(r *http.Request) string {
-	if forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); forwarded != "" {
-		parts := strings.Split(forwarded, ",")
-		return strings.TrimSpace(parts[0])
-	}
-	if realIP := strings.TrimSpace(r.Header.Get("X-Real-IP")); realIP != "" {
-		return realIP
+// clientCount reports the number of tracked client keys; used by tests to
+// assert the eviction sweep bounds map growth.
+func (l *rateLimiter) clientCount() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.clients)
+}
+
+func clientID(r *http.Request, trustProxyHeaders bool) string {
+	if trustProxyHeaders {
+		if forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); forwarded != "" {
+			parts := strings.Split(forwarded, ",")
+			return strings.TrimSpace(parts[0])
+		}
+		if realIP := strings.TrimSpace(r.Header.Get("X-Real-IP")); realIP != "" {
+			return realIP
+		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil || strings.TrimSpace(host) == "" {

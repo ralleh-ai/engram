@@ -32,6 +32,7 @@ type ServerConfig struct {
 	APIKeys            []APIKeyConfig `yaml:"api_keys"`
 	MaxBodyBytes       int64          `yaml:"max_body_bytes"`
 	RateLimitPerMinute int            `yaml:"rate_limit_per_minute"`
+	TrustProxyHeaders  bool           `yaml:"trust_proxy_headers"`
 }
 
 type APIKeyConfig struct {

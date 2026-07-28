@@ -28,13 +28,22 @@ func New(path string) (*Store, error) {
 		return nil, fmt.Errorf("create sqlite dir: %w", err)
 	}
 
-	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)", path)
+	// WAL mode allows concurrent readers alongside a single writer, unlike
+	// the default rollback-journal mode where any write blocks all readers.
+	// Combined with the transactional event-append fix (see AppendMemoryObjectEvent),
+	// it is now safe to allow a small bounded pool of connections instead of
+	// serializing every operation through a single connection.
+	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)", path)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
 	}
 
-	db.SetMaxOpenConns(1)
+	// SQLite (even in WAL mode) only supports one writer at a time; a modest
+	// pool lets concurrent readers (searches, gets) proceed without queuing
+	// behind writers, while still bounding total connections well below the
+	// worker pool size to avoid excessive lock contention on the writer lock.
+	db.SetMaxOpenConns(4)
 	db.SetConnMaxLifetime(0)
 
 	return &Store{db: db}, nil

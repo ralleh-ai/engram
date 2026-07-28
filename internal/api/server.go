@@ -21,7 +21,16 @@ type Dependencies struct {
 	APIKeys            []config.APIKeyConfig
 	MaxBodyBytes       int64
 	RateLimitPerMinute int
-	Logger             *slog.Logger
+	// TrustProxyHeaders gates whether X-Forwarded-For/X-Real-IP are trusted
+	// for client identification (rate limiting, logging). Defaults to false;
+	// only enable behind a trusted reverse proxy that sets these headers.
+	TrustProxyHeaders bool
+	Logger            *slog.Logger
+	// EmbeddingIsHashFallback indicates whether the active embedding
+	// provider is the degraded hash-based fallback rather than a real
+	// semantic embedding model. Surfaced via /v1/health so operators can
+	// tell whether search is running in degraded mode.
+	EmbeddingIsHashFallback bool
 }
 
 type Server struct {
@@ -33,12 +42,13 @@ func NewServer(cfg config.Config, deps Dependencies) *Server {
 	deps.APIKeys = cfg.Server.APIKeys
 	deps.MaxBodyBytes = cfg.Server.MaxBodyBytes
 	deps.RateLimitPerMinute = cfg.Server.RateLimitPerMinute
+	deps.TrustProxyHeaders = cfg.Server.TrustProxyHeaders
 	if deps.Logger == nil {
 		deps.Logger = slog.Default()
 	}
 	mux := http.NewServeMux()
 	registerRoutes(mux, deps)
-	return &Server{http: &http.Server{Addr: fmt.Sprintf("%s:%d", cfg.Server.Bind, cfg.Server.Port), Handler: loggingMiddleware(deps.Logger, mux)}}
+	return &Server{http: &http.Server{Addr: fmt.Sprintf("%s:%d", cfg.Server.Bind, cfg.Server.Port), Handler: loggingMiddleware(deps.Logger, deps.TrustProxyHeaders, mux)}}
 }
 
 func (s *Server) Start(ctx context.Context) error {

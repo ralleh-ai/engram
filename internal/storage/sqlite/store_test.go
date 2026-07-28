@@ -2,7 +2,9 @@ package sqlite
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -845,5 +847,106 @@ func TestUpsertMemoryRelationshipIncludesMetadata(t *testing.T) {
 	}
 	if len(rels[0].SourceRefs) != 1 || rels[0].SourceRefs[0] != "spec:graph-meta" {
 		t.Fatalf("unexpected relationship source refs: %+v", rels[0].SourceRefs)
+	}
+}
+
+// TestAppendMemoryObjectEventConcurrentCorrectionsNeverForkChain exercises
+// parallel corrections against the same object_id and asserts the resulting
+// hash chain is a single, unbroken sequence (never forked), with no silently
+// swallowed errors. Run with -race.
+func TestAppendMemoryObjectEventConcurrentCorrectionsNeverForkChain(t *testing.T) {
+	store, err := New(filepath.Join(t.TempDir(), "rmem.sqlite"))
+	if err != nil {
+		t.Fatalf("new store: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+	if err := store.ApplyMigrations(); err != nil {
+		t.Fatalf("apply migrations: %v", err)
+	}
+
+	ctx := context.Background()
+	obj := models.MemoryObject{
+		ObjectID:       "mem-concurrent",
+		Type:           "decision",
+		Content:        "initial content",
+		SourceRefs:     []string{"spec:concurrency"},
+		Confidence:     0.8,
+		Classification: "product",
+	}
+	if err := obj.NormalizeAndValidate(time.Now().UTC()); err != nil {
+		t.Fatalf("normalize: %v", err)
+	}
+	if _, err := store.CreateMemoryObject(ctx, obj, testEnv("mut-create-concurrent")); err != nil {
+		t.Fatalf("create memory object: %v", err)
+	}
+
+	const workers = 12
+	var wg sync.WaitGroup
+	errCh := make(chan error, workers)
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_, err := store.CorrectMemoryObject(ctx, obj.ObjectID, fmt.Sprintf("corrected content %d", i), "concurrency test", []string{"spec:concurrency"}, testEnv(fmt.Sprintf("mut-correct-%d", i)))
+			if err != nil {
+				errCh <- err
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Fatalf("unexpected error from concurrent correction (should succeed or surface clearly, not silently fork): %v", err)
+	}
+
+	rows, err := store.db.QueryContext(ctx, `SELECT id, prev_hash, event_hash FROM memory_object_events WHERE object_id = ? ORDER BY id ASC`, obj.ObjectID)
+	if err != nil {
+		t.Fatalf("query events: %v", err)
+	}
+	defer rows.Close()
+
+	type ev struct {
+		id        int64
+		prevHash  string
+		eventHash string
+	}
+	var events []ev
+	for rows.Next() {
+		var e ev
+		if err := rows.Scan(&e.id, &e.prevHash, &e.eventHash); err != nil {
+			t.Fatalf("scan event: %v", err)
+		}
+		events = append(events, e)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate events: %v", err)
+	}
+
+	// expect 1 curated (genesis) + `workers` corrected events, forming one
+	// unbroken chain: each event's prev_hash must equal the immediately
+	// preceding event's event_hash, with no duplicate prev_hash values
+	// (which would indicate a fork).
+	wantCount := workers + 1
+	if len(events) != wantCount {
+		t.Fatalf("expected %d events in chain, got %d", wantCount, len(events))
+	}
+
+	seenPrevHash := make(map[string]int)
+	for i, e := range events {
+		seenPrevHash[e.prevHash]++
+		if i == 0 {
+			if e.prevHash != "" {
+				t.Fatalf("expected genesis event to have empty prev_hash, got %q", e.prevHash)
+			}
+			continue
+		}
+		if e.prevHash != events[i-1].eventHash {
+			t.Fatalf("chain fork detected: event %d prev_hash=%q does not match preceding event_hash=%q", i, e.prevHash, events[i-1].eventHash)
+		}
+	}
+	for prevHash, count := range seenPrevHash {
+		if count > 1 {
+			t.Fatalf("chain fork detected: prev_hash %q referenced by %d events, want exactly 1", prevHash, count)
+		}
 	}
 }

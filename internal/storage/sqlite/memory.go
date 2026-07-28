@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -213,6 +214,32 @@ func (s *Store) GetMemoryObject(ctx context.Context, objectID string) (models.Me
 	return obj, nil
 }
 
+// ftsMatchQuery builds an FTS5 MATCH query from free-form user search text.
+// FTS5 query syntax treats characters like "-", "(", ")", "\"", "*", ":"
+// specially, so raw user input cannot be passed through as-is. Each token is
+// quoted as an FTS5 string literal and OR'd together (with a trailing "*"
+// prefix match) so search remains permissive like the old LIKE-based scan
+// while avoiding FTS5 syntax errors or unintended query operators.
+func ftsMatchQuery(text string) string {
+	fields := strings.Fields(text)
+	terms := make([]string, 0, len(fields))
+	for _, f := range fields {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
+		// Escape embedded double quotes per FTS5 string literal rules, then
+		// wrap the whole token in quotes so punctuation is treated as literal
+		// text rather than FTS5 query syntax. Append "*" for prefix matching.
+		escaped := strings.ReplaceAll(f, `"`, `""`)
+		terms = append(terms, `"`+escaped+`"*`)
+	}
+	if len(terms) == 0 {
+		return `""`
+	}
+	return strings.Join(terms, " OR ")
+}
+
 func (s *Store) SearchMemoryObjects(ctx context.Context, q retrieve.Query) ([]map[string]any, string, error) {
 	if s == nil || s.db == nil {
 		return nil, "", fmt.Errorf("sqlite store is not initialized")
@@ -233,9 +260,8 @@ func (s *Store) SearchMemoryObjects(ctx context.Context, q retrieve.Query) ([]ma
 	args := make([]any, 0)
 
 	if text := strings.TrimSpace(q.Text); text != "" {
-		like := "%" + text + "%"
-		filters = append(filters, `(type LIKE ? OR content LIKE ? OR classification LIKE ? OR source_refs_json LIKE ?)`)
-		args = append(args, like, like, like, like)
+		filters = append(filters, `object_id IN (SELECT memory_objects.object_id FROM memory_objects_fts JOIN memory_objects ON memory_objects.rowid = memory_objects_fts.rowid WHERE memory_objects_fts MATCH ?)`)
+		args = append(args, ftsMatchQuery(text))
 	}
 	if status := strings.TrimSpace(q.Status); status != "" {
 		filters = append(filters, `status = ?`)
@@ -488,8 +514,42 @@ func (s *Store) appendMemoryObjectEvent(ctx context.Context, objectID, action, r
 		return fmt.Errorf("marshal memory object event payload: %w", err)
 	}
 
+	// The prev-hash read and the event insert must be atomic with respect to
+	// concurrent appends for the same object_id, otherwise two concurrent
+	// mutations can both read the same prev_hash and fork the hash chain.
+	// We take a dedicated connection and issue BEGIN IMMEDIATE so the write
+	// lock is acquired before the SELECT, serializing concurrent appenders
+	// for the whole object_id namespace (SQLite has a single writer anyway).
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("acquire sqlite connection: %w", err)
+	}
+	defer conn.Close()
+
+	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return fmt.Errorf("begin immediate transaction: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = conn.ExecContext(context.Background(), "ROLLBACK")
+		}
+	}()
+
 	prevHash := ""
-	_ = s.db.QueryRowContext(ctx, `SELECT event_hash FROM memory_object_events WHERE object_id = ? ORDER BY id DESC LIMIT 1`, objectID).Scan(&prevHash)
+	scanErr := conn.QueryRowContext(ctx, `SELECT event_hash FROM memory_object_events WHERE object_id = ? ORDER BY id DESC LIMIT 1`, objectID).Scan(&prevHash)
+	if scanErr != nil {
+		if errors.Is(scanErr, sql.ErrNoRows) {
+			// No prior event for this object_id: this is the genesis event,
+			// prevHash correctly stays empty.
+			prevHash = ""
+		} else {
+			// Any other error (I/O error, corruption, context cancellation,
+			// etc.) must fail the whole append rather than silently defaulting
+			// to genesis, which could mask a fork or data-loss condition.
+			return fmt.Errorf("read prev event hash: %w", scanErr)
+		}
+	}
 
 	createdAt := time.Now().UTC().Format(time.RFC3339)
 	raw := strings.Join([]string{
@@ -506,7 +566,7 @@ func (s *Store) appendMemoryObjectEvent(ctx context.Context, objectID, action, r
 	h := sha256.Sum256([]byte(raw))
 	eventHash := hex.EncodeToString(h[:])
 
-	_, err = s.db.ExecContext(ctx, `
+	_, err = conn.ExecContext(ctx, `
 		INSERT INTO memory_object_events (
 			object_id, action, reason, payload_json, created_at,
 			actor_id, mutation_id, signature, prev_hash, event_hash
@@ -516,5 +576,10 @@ func (s *Store) appendMemoryObjectEvent(ctx context.Context, objectID, action, r
 	if err != nil {
 		return fmt.Errorf("insert memory object event: %w", err)
 	}
+
+	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
+		return fmt.Errorf("commit memory object event: %w", err)
+	}
+	committed = true
 	return nil
 }

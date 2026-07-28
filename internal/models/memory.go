@@ -97,6 +97,9 @@ func (m *MemoryObject) NormalizeAndValidate(now time.Time) error {
 	if err := policy.ValidateVisibility(m.Visibility); err != nil {
 		return err
 	}
+	if m.Confidence <= 0 || m.Confidence > 1 {
+		m.Confidence = 0.7
+	}
 	if m.Importance <= 0 || m.Importance > 1 {
 		m.Importance = m.Confidence
 	}
@@ -108,9 +111,6 @@ func (m *MemoryObject) NormalizeAndValidate(now time.Time) error {
 	}
 	if m.Status == "" {
 		m.Status = MemoryStatusAccepted
-	}
-	if m.Confidence <= 0 || m.Confidence > 1 {
-		m.Confidence = 0.7
 	}
 
 	nowTS := now.UTC().Format(time.RFC3339)

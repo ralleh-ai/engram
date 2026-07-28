@@ -238,11 +238,14 @@ func testEnvelope(mutationID string) contracts.MutationEnvelope {
 
 func nowTime(t *testing.T) time.Time {
 	t.Helper()
-	ts, err := time.Parse(time.RFC3339, "2026-06-16T12:00:00Z")
-	if err != nil {
-		t.Fatalf("parse time: %v", err)
-	}
-	return ts
+	// This must track real wall-clock time: EnqueueWorkerJob stamps
+	// next_attempt_at with time.Now().UTC() at enqueue time, and
+	// ClaimWorkerJob only returns jobs whose next_attempt_at <= the time
+	// passed in here. A frozen historical date (e.g. 2026-06-16) is always
+	// before "now" at enqueue time, so the claim query would never match
+	// the freshly enqueued job -- this was the root cause of this test's
+	// prior flake/failure, not a bug in the claim/enqueue production code.
+	return time.Now().UTC()
 }
 
 func writeTestConfig(t *testing.T, dir string) string {

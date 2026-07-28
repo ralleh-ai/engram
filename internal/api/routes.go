@@ -67,6 +67,9 @@ func registerRoutes(mux *http.ServeMux, deps Dependencies) {
 			"service": "rmemd",
 			"time":    time.Now().UTC().Format(time.RFC3339),
 			"storage": map[string]any{"sqlite_ok": sqliteOK},
+			"embedding": map[string]any{
+				"hash_fallback_active": deps.EmbeddingIsHashFallback,
+			},
 		})
 	})
 
@@ -82,7 +85,7 @@ func registerRoutes(mux *http.ServeMux, deps Dependencies) {
 				})
 				return
 			}
-			if !limiter.Allow(clientID(r)) {
+			if !limiter.Allow(clientID(r, deps.TrustProxyHeaders)) {
 				w.Header().Set("Retry-After", "60")
 				writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "rate limit exceeded"})
 				return
@@ -184,17 +187,15 @@ func registerRoutes(mux *http.ServeMux, deps Dependencies) {
 		agent := strings.TrimSpace(r.URL.Query().Get("agent"))
 		workspace := strings.TrimSpace(r.URL.Query().Get("workspace"))
 
-		limit := 20
-		if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
-			if v, err := strconv.Atoi(raw); err == nil {
-				limit = v
-			}
+		limit, ok := parseIntQuery(strings.TrimSpace(r.URL.Query().Get("limit")), 20)
+		if !ok {
+			writeInvalidQueryParam(w, "limit")
+			return
 		}
-		minConfidence := 0.0
-		if raw := strings.TrimSpace(r.URL.Query().Get("min_confidence")); raw != "" {
-			if v, err := strconv.ParseFloat(raw, 64); err == nil {
-				minConfidence = v
-			}
+		minConfidence, ok := parseFloatQuery(strings.TrimSpace(r.URL.Query().Get("min_confidence")), 0.0)
+		if !ok {
+			writeInvalidQueryParam(w, "min_confidence")
+			return
 		}
 
 		resp, err := deps.Search.Search(r.Context(), retrieve.Query{
@@ -245,17 +246,15 @@ func registerRoutes(mux *http.ServeMux, deps Dependencies) {
 		workspace := strings.TrimSpace(r.URL.Query().Get("workspace"))
 		includeEvents := parseBoolQuery(strings.TrimSpace(r.URL.Query().Get("include_events")))
 
-		limit := 20
-		if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
-			if v, err := strconv.Atoi(raw); err == nil {
-				limit = v
-			}
+		limit, ok := parseIntQuery(strings.TrimSpace(r.URL.Query().Get("limit")), 20)
+		if !ok {
+			writeInvalidQueryParam(w, "limit")
+			return
 		}
-		minConfidence := 0.0
-		if raw := strings.TrimSpace(r.URL.Query().Get("min_confidence")); raw != "" {
-			if v, err := strconv.ParseFloat(raw, 64); err == nil {
-				minConfidence = v
-			}
+		minConfidence, ok := parseFloatQuery(strings.TrimSpace(r.URL.Query().Get("min_confidence")), 0.0)
+		if !ok {
+			writeInvalidQueryParam(w, "min_confidence")
+			return
 		}
 
 		resp, err := deps.Search.Recall(r.Context(), retrieve.Query{
@@ -306,17 +305,15 @@ func registerRoutes(mux *http.ServeMux, deps Dependencies) {
 		agent := strings.TrimSpace(r.URL.Query().Get("agent"))
 		workspace := strings.TrimSpace(r.URL.Query().Get("workspace"))
 
-		limit := 20
-		if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
-			if v, err := strconv.Atoi(raw); err == nil {
-				limit = v
-			}
+		limit, ok := parseIntQuery(strings.TrimSpace(r.URL.Query().Get("limit")), 20)
+		if !ok {
+			writeInvalidQueryParam(w, "limit")
+			return
 		}
-		minConfidence := 0.0
-		if raw := strings.TrimSpace(r.URL.Query().Get("min_confidence")); raw != "" {
-			if v, err := strconv.ParseFloat(raw, 64); err == nil {
-				minConfidence = v
-			}
+		minConfidence, ok := parseFloatQuery(strings.TrimSpace(r.URL.Query().Get("min_confidence")), 0.0)
+		if !ok {
+			writeInvalidQueryParam(w, "min_confidence")
+			return
 		}
 
 		resp, err := deps.Search.Related(r.Context(), retrieve.Query{
@@ -370,17 +367,15 @@ func registerRoutes(mux *http.ServeMux, deps Dependencies) {
 		agent := strings.TrimSpace(r.URL.Query().Get("agent"))
 		workspace := strings.TrimSpace(r.URL.Query().Get("workspace"))
 
-		limit := 20
-		if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
-			if v, err := strconv.Atoi(raw); err == nil {
-				limit = v
-			}
+		limit, ok := parseIntQuery(strings.TrimSpace(r.URL.Query().Get("limit")), 20)
+		if !ok {
+			writeInvalidQueryParam(w, "limit")
+			return
 		}
-		minConfidence := 0.0
-		if raw := strings.TrimSpace(r.URL.Query().Get("min_confidence")); raw != "" {
-			if v, err := strconv.ParseFloat(raw, 64); err == nil {
-				minConfidence = v
-			}
+		minConfidence, ok := parseFloatQuery(strings.TrimSpace(r.URL.Query().Get("min_confidence")), 0.0)
+		if !ok {
+			writeInvalidQueryParam(w, "min_confidence")
+			return
 		}
 
 		resp, err := deps.Search.Concepts(r.Context(), retrieve.Query{
@@ -430,17 +425,15 @@ func registerRoutes(mux *http.ServeMux, deps Dependencies) {
 		order := strings.TrimSpace(r.URL.Query().Get("order"))
 		includeEvents := parseBoolQuery(strings.TrimSpace(r.URL.Query().Get("include_events")))
 
-		limit := 20
-		if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
-			if v, err := strconv.Atoi(raw); err == nil {
-				limit = v
-			}
+		limit, ok := parseIntQuery(strings.TrimSpace(r.URL.Query().Get("limit")), 20)
+		if !ok {
+			writeInvalidQueryParam(w, "limit")
+			return
 		}
-		minConfidence := 0.0
-		if raw := strings.TrimSpace(r.URL.Query().Get("min_confidence")); raw != "" {
-			if v, err := strconv.ParseFloat(raw, 64); err == nil {
-				minConfidence = v
-			}
+		minConfidence, ok := parseFloatQuery(strings.TrimSpace(r.URL.Query().Get("min_confidence")), 0.0)
+		if !ok {
+			writeInvalidQueryParam(w, "min_confidence")
+			return
 		}
 
 		resp, err := deps.Search.Timeline(r.Context(), retrieve.Query{
@@ -493,17 +486,15 @@ func registerRoutes(mux *http.ServeMux, deps Dependencies) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "object_id is required"})
 			return
 		}
-		depth := 1
-		if raw := strings.TrimSpace(r.URL.Query().Get("depth")); raw != "" {
-			if v, err := strconv.Atoi(raw); err == nil {
-				depth = v
-			}
+		depth, ok := parseIntQuery(strings.TrimSpace(r.URL.Query().Get("depth")), 1)
+		if !ok {
+			writeInvalidQueryParam(w, "depth")
+			return
 		}
-		limit := 20
-		if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
-			if v, err := strconv.Atoi(raw); err == nil {
-				limit = v
-			}
+		limit, ok := parseIntQuery(strings.TrimSpace(r.URL.Query().Get("limit")), 20)
+		if !ok {
+			writeInvalidQueryParam(w, "limit")
+			return
 		}
 
 		resp, err := deps.Search.Graph(r.Context(), retrieve.Query{ObjectID: objectID, Limit: limit}, depth)
@@ -603,17 +594,15 @@ func registerRoutes(mux *http.ServeMux, deps Dependencies) {
 				writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
 				return
 			}
-			limit := 50
-			if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
-				if v, err := strconv.Atoi(raw); err == nil {
-					limit = v
-				}
+			limit, ok := parseIntQuery(strings.TrimSpace(r.URL.Query().Get("limit")), 50)
+			if !ok {
+				writeInvalidQueryParam(w, "limit")
+				return
 			}
-			before := 0
-			if raw := strings.TrimSpace(r.URL.Query().Get("before")); raw != "" {
-				if v, err := strconv.Atoi(raw); err == nil {
-					before = v
-				}
+			before, ok := parseIntQuery(strings.TrimSpace(r.URL.Query().Get("before")), 0)
+			if !ok {
+				writeInvalidQueryParam(w, "before")
+				return
 			}
 			action := strings.TrimSpace(r.URL.Query().Get("action"))
 			events, err := deps.Govern.History(r.Context(), objectID, contracts.MemoryHistoryRequest{Action: action, Before: before, Limit: limit})
@@ -763,6 +752,39 @@ func parseBoolQuery(raw string) bool {
 	default:
 		return false
 	}
+}
+
+// parseIntQuery parses an optional integer query parameter. If raw is empty,
+// def is returned with ok=true. If raw is non-empty but cannot be parsed as
+// an integer, ok=false is returned so callers can respond with 400 instead
+// of silently falling back to a default (kept consistent with the strict
+// single-JSON-value body decoding used elsewhere in this package).
+func parseIntQuery(raw string, def int) (int, bool) {
+	if strings.TrimSpace(raw) == "" {
+		return def, true
+	}
+	v, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil {
+		return 0, false
+	}
+	return v, true
+}
+
+// parseFloatQuery parses an optional float query parameter with the same
+// fail-closed semantics as parseIntQuery.
+func parseFloatQuery(raw string, def float64) (float64, bool) {
+	if strings.TrimSpace(raw) == "" {
+		return def, true
+	}
+	v, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+	if err != nil {
+		return 0, false
+	}
+	return v, true
+}
+
+func writeInvalidQueryParam(w http.ResponseWriter, name string) {
+	writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("invalid query parameter: %s", name)})
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload map[string]any) {

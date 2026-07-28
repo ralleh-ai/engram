@@ -11,6 +11,12 @@ const HashVectorSize = 256
 
 var tokenRE = regexp.MustCompile(`[a-z0-9_]+`)
 
+// HashProvider is a deterministic bag-of-words hashing embedder. It is NOT a
+// semantic embedding model: it has no notion of meaning, synonymy, or context
+// beyond raw token identity/hashing. It exists as an offline/degraded fallback
+// when no real embedding model (e.g. via Qdrant/pgvector-backed semantic
+// providers) is configured. Nothing in this codebase should label
+// HashProvider results as "semantic" search.
 type HashProvider struct {
 	Size int
 }
@@ -21,6 +27,11 @@ func NewHashProvider(size int) HashProvider {
 	}
 	return HashProvider{Size: size}
 }
+
+// IsHashFallback reports that this embedder is the degraded hash-based
+// fallback rather than a real semantic embedding model. Used by callers to
+// decide retrieval_source labeling and startup/health warnings.
+func (p HashProvider) IsHashFallback() bool { return true }
 
 func (p HashProvider) Embed(text string) []float32 {
 	size := p.Size
