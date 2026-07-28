@@ -58,13 +58,22 @@ func main() {
 	}
 
 	var indexSvc *index.Service
+	embedder, err := embedding.NewProvider(embedding.Config{
+		Provider: cfg.Embedding.Provider,
+		Model:    cfg.Embedding.Model,
+		BaseURL:  cfg.Embedding.BaseURL,
+		APIKey:   cfg.Embedding.APIKey,
+	}, embedding.HashVectorSize)
+	if err != nil {
+		log.Fatalf("init embedding provider: %v", err)
+	}
 	if cfg.Feature.LongTermPGVector {
 		pgStore, err := pgvectorstore.New(cfg.Storage.PostgresURL, cfg.Storage.PostgresSchema, cfg.Storage.PostgresTable)
 		if err != nil {
 			log.Printf("init pgvector store failed, falling back: %v", err)
 		} else {
 			defer func() { _ = pgStore.Close() }()
-			indexSvc = index.NewService(pgStore, embedding.NewHashProvider(embedding.HashVectorSize), embedding.HashVectorSize)
+			indexSvc = index.NewService(pgStore, embedder, embedding.HashVectorSize)
 			if err := indexSvc.Ensure(context.Background()); err != nil {
 				log.Printf("ensure pgvector store failed, falling back: %v", err)
 				indexSvc = nil
@@ -76,7 +85,7 @@ func main() {
 		if err != nil {
 			log.Fatalf("init qdrant client: %v", err)
 		}
-		indexSvc = index.NewService(qdrantClient, embedding.NewHashProvider(embedding.HashVectorSize), embedding.HashVectorSize)
+		indexSvc = index.NewService(qdrantClient, embedder, embedding.HashVectorSize)
 		if err := indexSvc.Ensure(context.Background()); err != nil {
 			log.Fatalf("ensure qdrant collection: %v", err)
 		}

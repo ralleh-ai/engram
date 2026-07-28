@@ -144,6 +144,97 @@ func TestLoadRejectsInvalidRetentionConfig(t *testing.T) {
 	}
 }
 
+func TestLoadRejectsInvalidEmbeddingProvider(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "bad-embedding.yaml")
+	content := "server:\n  bind: '127.0.0.1'\n  port: 8787\nstorage:\n  sqlite_path: '/tmp/rmem.sqlite'\nembedding:\n  provider: 'not-a-real-provider'\n"
+	if err := os.WriteFile(cfgPath, []byte(content), 0o644); err != nil {
+		t.Fatalf("write cfg: %v", err)
+	}
+	if _, err := Load(cfgPath); err == nil {
+		t.Fatal("expected validation error for unsupported embedding.provider")
+	}
+}
+
+func TestLoadRejectsRealEmbeddingProviderWithoutBaseURLOrModel(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "bad-embedding-2.yaml")
+	content := "server:\n  bind: '127.0.0.1'\n  port: 8787\nstorage:\n  sqlite_path: '/tmp/rmem.sqlite'\nembedding:\n  provider: 'ollama'\n"
+	if err := os.WriteFile(cfgPath, []byte(content), 0o644); err != nil {
+		t.Fatalf("write cfg: %v", err)
+	}
+	if _, err := Load(cfgPath); err == nil {
+		t.Fatal("expected validation error for ollama provider missing base_url/model")
+	}
+
+	cfgPath2 := filepath.Join(tmp, "bad-embedding-3.yaml")
+	content2 := "server:\n  bind: '127.0.0.1'\n  port: 8787\nstorage:\n  sqlite_path: '/tmp/rmem.sqlite'\nembedding:\n  provider: 'openai_compatible'\n  base_url: 'http://127.0.0.1:11434'\n"
+	if err := os.WriteFile(cfgPath2, []byte(content2), 0o644); err != nil {
+		t.Fatalf("write cfg: %v", err)
+	}
+	if _, err := Load(cfgPath2); err == nil {
+		t.Fatal("expected validation error for openai_compatible provider missing model")
+	}
+}
+
+func TestLoadAcceptsDefaultHashEmbeddingProvider(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "ok-embedding.yaml")
+	content := "server:\n  bind: '127.0.0.1'\n  port: 8787\nstorage:\n  sqlite_path: '/tmp/rmem.sqlite'\n"
+	if err := os.WriteFile(cfgPath, []byte(content), 0o644); err != nil {
+		t.Fatalf("write cfg: %v", err)
+	}
+	cfg, err := Load(cfgPath)
+	if err != nil {
+		t.Fatalf("unexpected validation error: %v", err)
+	}
+	if cfg.Embedding.Provider != "hash" {
+		t.Fatalf("expected default embedding.provider=hash, got %q", cfg.Embedding.Provider)
+	}
+}
+
+func TestLoadAcceptsRealEmbeddingProviderWithBaseURLAndModel(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "ok-embedding-2.yaml")
+	content := "server:\n  bind: '127.0.0.1'\n  port: 8787\nstorage:\n  sqlite_path: '/tmp/rmem.sqlite'\nembedding:\n  provider: 'ollama'\n  base_url: 'http://127.0.0.1:11434'\n  model: 'nomic-embed-text'\n"
+	if err := os.WriteFile(cfgPath, []byte(content), 0o644); err != nil {
+		t.Fatalf("write cfg: %v", err)
+	}
+	cfg, err := Load(cfgPath)
+	if err != nil {
+		t.Fatalf("unexpected validation error: %v", err)
+	}
+	if cfg.Embedding.Provider != "ollama" || cfg.Embedding.BaseURL != "http://127.0.0.1:11434" || cfg.Embedding.Model != "nomic-embed-text" {
+		t.Fatalf("unexpected embedding config: %+v", cfg.Embedding)
+	}
+}
+
+func TestApplyEnvOverridesEmbedding(t *testing.T) {
+	vars := map[string]string{
+		"RALLEH_MEMORY_EMBEDDING_PROVIDER": "openai_compatible",
+		"RALLEH_MEMORY_EMBEDDING_MODEL":    "text-embedding-3-small",
+		"RALLEH_MEMORY_EMBEDDING_BASE_URL": "https://api.example.com",
+		"RALLEH_MEMORY_EMBEDDING_API_KEY":  "secret-token",
+	}
+	for k, v := range vars {
+		t.Setenv(k, v)
+	}
+	cfg := Defaults()
+	cfg.ApplyEnv()
+	if cfg.Embedding.Provider != "openai_compatible" {
+		t.Fatalf("expected provider override, got %q", cfg.Embedding.Provider)
+	}
+	if cfg.Embedding.Model != "text-embedding-3-small" {
+		t.Fatalf("expected model override, got %q", cfg.Embedding.Model)
+	}
+	if cfg.Embedding.BaseURL != "https://api.example.com" {
+		t.Fatalf("expected base_url override, got %q", cfg.Embedding.BaseURL)
+	}
+	if cfg.Embedding.APIKey != "secret-token" {
+		t.Fatalf("expected api_key override, got %q", cfg.Embedding.APIKey)
+	}
+}
+
 func TestLoadRejectsInvalidScopedToken(t *testing.T) {
 	tmp := t.TempDir()
 	cfgPath := filepath.Join(tmp, "bad-scopes.yaml")

@@ -32,6 +32,23 @@ import (
 	"github.com/ralleh-ai/ralleh-memory/pkg/contracts"
 )
 
+// newEmbedder constructs the configured embedding provider (hash | ollama |
+// openai_compatible) from cfg. Misconfiguration (e.g. a real provider
+// selected without base_url/model) is a fatal error: rmemctl commands that
+// touch the vector index must not silently degrade to hash embeddings.
+func newEmbedder(cfg config.Config) embedding.Provider {
+	provider, err := embedding.NewProvider(embedding.Config{
+		Provider: cfg.Embedding.Provider,
+		Model:    cfg.Embedding.Model,
+		BaseURL:  cfg.Embedding.BaseURL,
+		APIKey:   cfg.Embedding.APIKey,
+	}, embedding.HashVectorSize)
+	if err != nil {
+		log.Fatalf("init embedding provider: %v", err)
+	}
+	return provider
+}
+
 func main() {
 	if len(os.Args) < 2 {
 		usage()
@@ -596,7 +613,7 @@ func runImport(configPath, filePath string, dryRun, doReindex bool) {
 		if err != nil {
 			log.Fatalf("init qdrant client: %v", err)
 		}
-		indexSvc := index.NewService(qdrantClient, embedding.NewHashProvider(embedding.HashVectorSize), embedding.HashVectorSize)
+		indexSvc := index.NewService(qdrantClient, newEmbedder(cfg), embedding.HashVectorSize)
 		if err := indexSvc.Ensure(context.Background()); err != nil {
 			log.Fatalf("ensure qdrant collection: %v", err)
 		}
@@ -683,7 +700,7 @@ func runReindex(cfg config.Config, store *sqlitestore.Store) {
 	if err != nil {
 		log.Fatalf("init qdrant client: %v", err)
 	}
-	indexSvc := index.NewService(qdrantClient, embedding.NewHashProvider(embedding.HashVectorSize), embedding.HashVectorSize)
+	indexSvc := index.NewService(qdrantClient, newEmbedder(cfg), embedding.HashVectorSize)
 	if err := indexSvc.Ensure(context.Background()); err != nil {
 		log.Fatalf("ensure qdrant collection: %v", err)
 	}
@@ -843,7 +860,7 @@ func runDreamCycle(configPath string, limit, clusterMinSize, staleDays int, appl
 	if strings.TrimSpace(cfg.Storage.QdrantURL) != "" {
 		qdrantClient, err := qdrantstore.New(cfg.Storage.QdrantURL, cfg.Storage.QdrantCollection)
 		if err == nil {
-			indexSvc = index.NewService(qdrantClient, embedding.NewHashProvider(embedding.HashVectorSize), embedding.HashVectorSize)
+			indexSvc = index.NewService(qdrantClient, newEmbedder(cfg), embedding.HashVectorSize)
 			if err := indexSvc.Ensure(context.Background()); err != nil {
 				log.Fatalf("ensure qdrant collection: %v", err)
 			}
@@ -945,7 +962,7 @@ func runDoctor(configPath string) {
 	search := retrieve.NewService(store, store)
 	if strings.TrimSpace(cfg.Storage.QdrantURL) != "" {
 		if qdrantClient, err := qdrantstore.New(cfg.Storage.QdrantURL, cfg.Storage.QdrantCollection); err == nil {
-			search = retrieve.NewService(store, store, index.NewService(qdrantClient, embedding.NewHashProvider(embedding.HashVectorSize), embedding.HashVectorSize))
+			search = retrieve.NewService(store, store, index.NewService(qdrantClient, newEmbedder(cfg), embedding.HashVectorSize))
 		}
 	}
 	if _, err := search.Search(ctx, retrieve.Query{Text: "doctor probe", Limit: 1}); err != nil {
@@ -1043,7 +1060,7 @@ func runRepair(configPath string, doReindex bool) {
 		if err != nil {
 			log.Fatalf("init qdrant client: %v", err)
 		}
-		indexSvc := index.NewService(qdrantClient, embedding.NewHashProvider(embedding.HashVectorSize), embedding.HashVectorSize)
+		indexSvc := index.NewService(qdrantClient, newEmbedder(cfg), embedding.HashVectorSize)
 		if err := indexSvc.Ensure(context.Background()); err != nil {
 			log.Fatalf("ensure qdrant collection: %v", err)
 		}

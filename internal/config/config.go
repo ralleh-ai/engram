@@ -23,6 +23,7 @@ type Config struct {
 	Ingestion IngestionConfig `yaml:"ingestion"`
 	Quality   QualityConfig   `yaml:"quality"`
 	Retention RetentionConfig `yaml:"retention"`
+	Embedding EmbeddingConfig `yaml:"embedding"`
 }
 
 type ServerConfig struct {
@@ -74,6 +75,18 @@ type RetentionConfig struct {
 	MaxCandidates                 int `yaml:"max_candidates"`
 }
 
+// EmbeddingConfig selects and configures the embedding provider used for
+// semantic indexing/search. Provider "hash" (the default) is the
+// deterministic bag-of-words fallback (see internal/embedding.HashProvider);
+// it is NOT semantic and is intended only as a degraded offline fallback.
+// "ollama" and "openai_compatible" are real embedding backends.
+type EmbeddingConfig struct {
+	Provider string `yaml:"provider"` // hash | ollama | openai_compatible
+	Model    string `yaml:"model"`
+	BaseURL  string `yaml:"base_url"`
+	APIKey   string `yaml:"api_key"`
+}
+
 func Load(path string) (Config, error) {
 	cfg := Defaults()
 	b, err := os.ReadFile(path)
@@ -107,6 +120,7 @@ func Defaults() Config {
 	cfg.Retention.DeprecatedMemoryRetentionDays = 180
 	cfg.Retention.StaleMemoryDays = 30
 	cfg.Retention.MaxCandidates = 1000
+	cfg.Embedding.Provider = "hash"
 	return cfg
 }
 
@@ -135,6 +149,10 @@ func (c *Config) ApplyEnv() {
 	setInt(&c.Retention.DeprecatedMemoryRetentionDays, "RALLEH_MEMORY_RETENTION_DEPRECATED_MEMORY_DAYS")
 	setInt(&c.Retention.StaleMemoryDays, "RALLEH_MEMORY_RETENTION_STALE_MEMORY_DAYS")
 	setInt(&c.Retention.MaxCandidates, "RALLEH_MEMORY_RETENTION_MAX_CANDIDATES")
+	setString(&c.Embedding.Provider, "RALLEH_MEMORY_EMBEDDING_PROVIDER")
+	setString(&c.Embedding.Model, "RALLEH_MEMORY_EMBEDDING_MODEL")
+	setString(&c.Embedding.BaseURL, "RALLEH_MEMORY_EMBEDDING_BASE_URL")
+	setString(&c.Embedding.APIKey, "RALLEH_MEMORY_EMBEDDING_API_KEY")
 }
 
 func (c Config) Validate() error {
@@ -202,6 +220,18 @@ func (c Config) Validate() error {
 	}
 	if c.Retention.MaxCandidates <= 0 {
 		return fmt.Errorf("retention.max_candidates must be > 0")
+	}
+	switch strings.ToLower(strings.TrimSpace(c.Embedding.Provider)) {
+	case "", "hash":
+	case "ollama", "openai_compatible":
+		if strings.TrimSpace(c.Embedding.BaseURL) == "" {
+			return fmt.Errorf("embedding.base_url is required when embedding.provider=%s", c.Embedding.Provider)
+		}
+		if strings.TrimSpace(c.Embedding.Model) == "" {
+			return fmt.Errorf("embedding.model is required when embedding.provider=%s", c.Embedding.Provider)
+		}
+	default:
+		return fmt.Errorf("embedding.provider is not supported: %q (expected hash|ollama|openai_compatible)", c.Embedding.Provider)
 	}
 	return nil
 }

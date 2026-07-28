@@ -16,6 +16,13 @@ type Embedder interface {
 	Embed(text string) []float32
 }
 
+// embedderCtx is implemented by real embedding providers that can propagate
+// context and surface network/decoding errors, instead of silently returning
+// an empty vector on failure (see embedding.OllamaProvider / OpenAICompatibleProvider).
+type embedderCtx interface {
+	EmbedContext(ctx context.Context, text string) ([]float32, error)
+}
+
 // hashFallbackDetector is implemented by embedding providers that can report
 // whether they are the degraded hash-based fallback (as opposed to a real
 // semantic embedding model). See embedding.HashProvider.
@@ -68,9 +75,13 @@ func (s *Service) IndexMemory(ctx context.Context, obj models.MemoryObject) erro
 	if s == nil || s.vectors == nil || s.embedder == nil {
 		return nil
 	}
+	vector, err := s.embed(ctx, memoryText(obj))
+	if err != nil {
+		return fmt.Errorf("embed memory object %s: %w", obj.ObjectID, err)
+	}
 	point := qdrant.Point{
 		ID:     qdrant.PointID(obj.ObjectID),
-		Vector: s.embedder.Embed(memoryText(obj)),
+		Vector: vector,
 		Payload: map[string]any{
 			"object_id":       obj.ObjectID,
 			"type":            obj.Type,
@@ -104,7 +115,11 @@ func (s *Service) SearchSemantic(ctx context.Context, q retrieve.Query) ([]retri
 		limit = 20
 	}
 	filter := qdrantFilter(q)
-	results, err := s.vectors.Search(ctx, s.embedder.Embed(q.Text), limit, filter)
+	queryVec, err := s.embed(ctx, q.Text)
+	if err != nil {
+		return nil, fmt.Errorf("embed search query: %w", err)
+	}
+	results, err := s.vectors.Search(ctx, queryVec, limit, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -137,6 +152,17 @@ func (s *Service) SearchSemantic(ctx context.Context, q retrieve.Query) ([]retri
 
 func memoryText(obj models.MemoryObject) string {
 	return obj.Type + " " + obj.Classification + " " + obj.Scope + " " + obj.Content
+}
+
+// embed calls the configured embedder, preferring the context-aware/error-
+// surfacing path for real providers. HashProvider (and any embedder not
+// implementing embedderCtx) falls back to the plain Embed method, which
+// cannot fail.
+func (s *Service) embed(ctx context.Context, text string) ([]float32, error) {
+	if ctxEmbedder, ok := s.embedder.(embedderCtx); ok {
+		return ctxEmbedder.EmbedContext(ctx, text)
+	}
+	return s.embedder.Embed(text), nil
 }
 
 func qdrantFilter(q retrieve.Query) map[string]any {
