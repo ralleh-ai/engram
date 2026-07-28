@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-import { createEngramClient } from '../src/engram-client.js';
+import { createRmemClient } from '../src/rmem-client.js';
 
 const query = process.argv.slice(2).join(' ').trim() || 'OpenClaw memory';
-const client = createEngramClient({});
+const client = createRmemClient({});
 
 try {
   const health = await client.health();

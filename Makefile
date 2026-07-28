@@ -2,14 +2,14 @@
 
 build:
 	@mkdir -p bin
-	go build -o ./bin/engramd ./cmd/engramd
-	go build -o ./bin/engramctl ./cmd/engramctl
+	go build -o ./bin/rmemd ./cmd/rmemd
+	go build -o ./bin/rmemctl ./cmd/rmemctl
 
 test:
 	go test ./...
 
 run:
-	go run ./cmd/engramd --config ./configs/example.yaml
+	go run ./cmd/rmemd --config ./configs/example.yaml
 
 fmt:
 	go fmt ./...

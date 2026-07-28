@@ -15,7 +15,7 @@ func TestLoadMissingFile(t *testing.T) {
 func TestLoadRequiresQdrantCollectionWhenURLSet(t *testing.T) {
 	tmp := t.TempDir()
 	cfgPath := filepath.Join(tmp, "bad-qdrant.yaml")
-	content := "server:\n  bind: '127.0.0.1'\n  port: 8787\nstorage:\n  sqlite_path: '/tmp/engram.sqlite'\n  qdrant_url: 'http://127.0.0.1:6333'\n"
+	content := "server:\n  bind: '127.0.0.1'\n  port: 8787\nstorage:\n  sqlite_path: '/tmp/rmem.sqlite'\n  qdrant_url: 'http://127.0.0.1:6333'\n"
 	if err := os.WriteFile(cfgPath, []byte(content), 0o644); err != nil {
 		t.Fatalf("write cfg: %v", err)
 	}
@@ -43,25 +43,25 @@ func TestLoadDefaultsAndEnvOverrides(t *testing.T) {
 	if err := os.WriteFile(cfgPath, []byte("storage:\n  sqlite_path: './local.sqlite'\n"), 0o644); err != nil {
 		t.Fatalf("write cfg: %v", err)
 	}
-	t.Setenv("ENGRAM_SERVER_PORT", "9876")
-	t.Setenv("ENGRAM_API_KEY", "test-token")
-	t.Setenv("ENGRAM_READ_API_KEY", "read-token")
-	t.Setenv("ENGRAM_WRITE_API_KEY", "write-token")
-	t.Setenv("ENGRAM_ADMIN_API_KEY", "admin-token")
-	t.Setenv("ENGRAM_MAX_BODY_BYTES", "2048")
-	t.Setenv("ENGRAM_RATE_LIMIT_PER_MINUTE", "123")
-	t.Setenv("ENGRAM_RETENTION_EVENT_DAYS", "45")
-	t.Setenv("ENGRAM_RETENTION_DEPRECATED_MEMORY_DAYS", "120")
-	t.Setenv("ENGRAM_RETENTION_STALE_MEMORY_DAYS", "14")
-	t.Setenv("ENGRAM_RETENTION_MAX_CANDIDATES", "77")
-	t.Setenv("ENGRAM_QDRANT_COLLECTION", "test_collection")
-	t.Setenv("ENGRAM_POSTGRES_URL", "postgres://localhost:5432/engram?sslmode=disable")
-	t.Setenv("ENGRAM_POSTGRES_SCHEMA", "engram")
-	t.Setenv("ENGRAM_POSTGRES_TABLE", "memory_vectors")
-	t.Setenv("ENGRAM_REDIS_URL", "redis://localhost:6379/0")
-	t.Setenv("ENGRAM_REDIS_KEY_PREFIX", "engram-test")
-	t.Setenv("ENGRAM_FEATURE_WORKING_MEMORY_SESSIONS", "true")
-	t.Setenv("ENGRAM_FEATURE_LONG_TERM_PGVECTOR", "true")
+	t.Setenv("RALLEH_MEMORY_SERVER_PORT", "9876")
+	t.Setenv("RALLEH_MEMORY_API_KEY", "test-token")
+	t.Setenv("RALLEH_MEMORY_READ_API_KEY", "read-token")
+	t.Setenv("RALLEH_MEMORY_WRITE_API_KEY", "write-token")
+	t.Setenv("RALLEH_MEMORY_ADMIN_API_KEY", "admin-token")
+	t.Setenv("RALLEH_MEMORY_MAX_BODY_BYTES", "2048")
+	t.Setenv("RALLEH_MEMORY_RATE_LIMIT_PER_MINUTE", "123")
+	t.Setenv("RALLEH_MEMORY_RETENTION_EVENT_DAYS", "45")
+	t.Setenv("RALLEH_MEMORY_RETENTION_DEPRECATED_MEMORY_DAYS", "120")
+	t.Setenv("RALLEH_MEMORY_RETENTION_STALE_MEMORY_DAYS", "14")
+	t.Setenv("RALLEH_MEMORY_RETENTION_MAX_CANDIDATES", "77")
+	t.Setenv("RALLEH_MEMORY_QDRANT_COLLECTION", "test_collection")
+	t.Setenv("RALLEH_MEMORY_POSTGRES_URL", "postgres://localhost:5432/rmem?sslmode=disable")
+	t.Setenv("RALLEH_MEMORY_POSTGRES_SCHEMA", "rmem")
+	t.Setenv("RALLEH_MEMORY_POSTGRES_TABLE", "memory_vectors")
+	t.Setenv("RALLEH_MEMORY_REDIS_URL", "redis://localhost:6379/0")
+	t.Setenv("RALLEH_MEMORY_REDIS_KEY_PREFIX", "rmem-test")
+	t.Setenv("RALLEH_MEMORY_FEATURE_WORKING_MEMORY_SESSIONS", "true")
+	t.Setenv("RALLEH_MEMORY_FEATURE_LONG_TERM_PGVECTOR", "true")
 
 	cfg, err := Load(cfgPath)
 	if err != nil {
@@ -91,10 +91,10 @@ func TestLoadDefaultsAndEnvOverrides(t *testing.T) {
 	if cfg.Storage.QdrantCollection != "test_collection" {
 		t.Fatalf("expected qdrant collection override")
 	}
-	if cfg.Storage.PostgresURL == "" || cfg.Storage.PostgresSchema != "engram" || cfg.Storage.PostgresTable != "memory_vectors" {
+	if cfg.Storage.PostgresURL == "" || cfg.Storage.PostgresSchema != "rmem" || cfg.Storage.PostgresTable != "memory_vectors" {
 		t.Fatalf("unexpected postgres overrides: %+v", cfg.Storage)
 	}
-	if cfg.Storage.RedisURL != "redis://localhost:6379/0" || cfg.Storage.RedisKeyPrefix != "engram-test" {
+	if cfg.Storage.RedisURL != "redis://localhost:6379/0" || cfg.Storage.RedisKeyPrefix != "rmem-test" {
 		t.Fatalf("unexpected redis overrides: %+v", cfg.Storage)
 	}
 	if !cfg.Feature.WorkingMemorySessions {

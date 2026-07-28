@@ -4,7 +4,7 @@ Status: ✅ Done
 Date: 2026-06-16
 
 ## Delivered
-- Expanded integration hardening coverage for OpenClaw → ENGRAM lifecycle and multi-agent matrix behavior.
+- Expanded integration hardening coverage for OpenClaw → Ralleh Memory lifecycle and multi-agent matrix behavior.
 
 ### 1) Multi-agent isolation/shared-workspace recall matrix
 - Added `TestMemoryAPIIntegrationAgentIsolationSharedWorkspaceMatrix` in `internal/api/routes_test.go`.
@@ -22,7 +22,7 @@ Date: 2026-06-16
 - Verifies concepts endpoint returns concept aggregates in the integrated seeded state.
 
 ### 3) Backup/restore integration coverage
-- Added `TestBackupRestoreIntegrationRoundTrip` in `cmd/engramctl/main_test.go`.
+- Added `TestBackupRestoreIntegrationRoundTrip` in `cmd/rmemctl/main_test.go`.
 - End-to-end flow:
   - seed baseline memory
   - `runBackup` snapshot to deterministic path

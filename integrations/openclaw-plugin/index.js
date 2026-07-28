@@ -1,6 +1,6 @@
 import { Type } from '@sinclair/typebox';
 import { definePluginEntry } from 'openclaw/plugin-sdk/plugin-entry';
-import { createEngramClient, resolveEngramConfig, toCorpusGetResult, toCorpusSearchResult } from './src/engram-client.js';
+import { createRmemClient, resolveRmemConfig, toCorpusGetResult, toCorpusSearchResult } from './src/rmem-client.js';
 
 const SearchSchema = Type.Object({
   query: Type.String({ minLength: 1 }),
@@ -26,17 +26,17 @@ const CurateSchema = Type.Object({
 });
 
 export default definePluginEntry({
-  id: 'engram',
+  id: 'rmem',
   name: 'Ralleh Memory',
-  description: 'First-class OpenClaw integration for Ralleh Memory (ENGRAM) governed memory.',
+  description: 'First-class OpenClaw integration for Ralleh Memory governed memory.',
   register(api) {
-    const config = resolveEngramConfig(api.pluginConfig);
-    const client = createEngramClient(config);
+    const config = resolveRmemConfig(api.pluginConfig);
+    const client = createRmemClient(config);
 
     api.registerMemoryPromptSupplement(() => [
       'Ralleh Memory is available as a governed, cited long-term memory corpus.',
-      'Use memory_search for normal recall; Ralleh Memory results may appear with engram:// paths and provenance hashes.',
-      'Use engram_search / engram_get / engram_curate when you need explicit Ralleh Memory operations.',
+      'Use memory_search for normal recall; Ralleh Memory results may appear with rmem:// paths and provenance hashes.',
+      'Use rmem_search / rmem_get / rmem_curate when you need explicit Ralleh Memory operations.',
     ]);
 
     api.registerMemoryCorpusSupplement({
@@ -50,7 +50,7 @@ export default definePluginEntry({
         return result.results.map(toCorpusSearchResult);
       },
       async get(params) {
-        const lookup = String(params.lookup || '').replace(/^engram:\/\/memory\//, '');
+        const lookup = String(params.lookup || '').replace(/^rmem:\/\/memory\//, '');
         if (!lookup) return null;
         const memory = await client.get(lookup);
         return toCorpusGetResult(memory);
@@ -58,9 +58,9 @@ export default definePluginEntry({
     });
 
     api.registerTool({
-      name: 'engram_status',
+      name: 'rmem_status',
       label: 'Ralleh Memory Status',
-      description: 'Check Ralleh Memory daemon health using HTTP first and engramctl fallback when enabled.',
+      description: 'Check Ralleh Memory daemon health using HTTP first and rmemctl fallback when enabled.',
       parameters: Type.Object({}),
       async execute() {
         const health = await client.health();
@@ -69,7 +69,7 @@ export default definePluginEntry({
     });
 
     api.registerTool({
-      name: 'engram_search',
+      name: 'rmem_search',
       label: 'Ralleh Memory Search',
       description: 'Search governed Ralleh Memory with citations, quality filters, and safe CLI fallback.',
       parameters: SearchSchema,
@@ -80,7 +80,7 @@ export default definePluginEntry({
     });
 
     api.registerTool({
-      name: 'engram_get',
+      name: 'rmem_get',
       label: 'Ralleh Memory Get',
       description: 'Read one Ralleh Memory object by object_id.',
       parameters: GetSchema,
@@ -91,7 +91,7 @@ export default definePluginEntry({
     });
 
     api.registerTool({
-      name: 'engram_curate',
+      name: 'rmem_curate',
       label: 'Ralleh Memory Curate',
       description: 'Write a governed Ralleh Memory object. Requires a write/admin token or CLI config.',
       parameters: CurateSchema,

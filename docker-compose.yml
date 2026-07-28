@@ -6,19 +6,19 @@ services:
     volumes:
       - ./data/qdrant:/qdrant/storage
 
-  engramd:
+  rmemd:
     build: .
     depends_on:
       - qdrant
     ports:
       - "8787:8787"
     environment:
-      ENGRAM_SERVER_BIND: "0.0.0.0"
-      ENGRAM_SQLITE_PATH: "/app/data/engram.sqlite"
-      ENGRAM_QDRANT_URL: "http://qdrant:6333"
-      ENGRAM_QDRANT_COLLECTION: "engram_memory"
-      ENGRAM_RATE_LIMIT_PER_MINUTE: "120"
+      RALLEH_MEMORY_SERVER_BIND: "0.0.0.0"
+      RALLEH_MEMORY_SQLITE_PATH: "/app/data/rmem.sqlite"
+      RALLEH_MEMORY_QDRANT_URL: "http://qdrant:6333"
+      RALLEH_MEMORY_QDRANT_COLLECTION: "rmem_memory"
+      RALLEH_MEMORY_RATE_LIMIT_PER_MINUTE: "120"
       # Set before exposing beyond local development.
-      ENGRAM_API_KEY: ""
+      RALLEH_MEMORY_API_KEY: ""
     volumes:
       - ./data:/app/data

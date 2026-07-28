@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: ENGRAM API
+  title: Ralleh Memory API
   version: v1
   description: Governed local memory intelligence API for AI agents.
 servers:

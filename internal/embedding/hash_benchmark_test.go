@@ -4,7 +4,7 @@ import "testing"
 
 func BenchmarkHashProviderEmbed(b *testing.B) {
 	provider := NewHashProvider(HashVectorSize)
-	text := "Ship ENGRAM memory retrieval: decisions, procedures, constraints, telemetry, and graph relationships for agent workspace recall."
+	text := "Ship Ralleh Memory retrieval: decisions, procedures, constraints, telemetry, and graph relationships for agent workspace recall."
 
 	b.ReportAllocs()
 	b.SetBytes(int64(len(text)))

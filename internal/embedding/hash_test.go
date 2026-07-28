@@ -4,8 +4,8 @@ import "testing"
 
 func TestHashProviderEmbedDeterministic(t *testing.T) {
 	provider := NewHashProvider(16)
-	a := provider.Embed("ENGRAM semantic memory")
-	b := provider.Embed("ENGRAM semantic memory")
+	a := provider.Embed("Ralleh Memory semantic memory")
+	b := provider.Embed("Ralleh Memory semantic memory")
 	if len(a) != 16 || len(b) != 16 {
 		t.Fatalf("unexpected vector lengths: %d %d", len(a), len(b))
 	}

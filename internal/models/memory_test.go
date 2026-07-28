@@ -10,7 +10,7 @@ func TestMemoryObjectNormalizeAndValidateContractFields(t *testing.T) {
 	obj := MemoryObject{
 		ObjectID:       " mem-1 ",
 		Type:           "Decision",
-		Content:        "Use Go for ENGRAM core",
+		Content:        "Use Go for Ralleh Memory core",
 		SourceRefs:     []string{" adr:0009 "},
 		Confidence:     0.91,
 		Classification: "Product",

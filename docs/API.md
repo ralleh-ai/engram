@@ -1,4 +1,4 @@
-# ENGRAM API Reference
+# Ralleh Memory API Reference
 
 Base URL defaults to `http://127.0.0.1:8787`.
 
@@ -18,7 +18,7 @@ Token scopes:
 - `write`: ingest, curate, correct, and deprecate. Write clients commonly also receive `read`.
 - `admin`: all endpoints.
 
-The legacy `server.api_key` / `ENGRAM_API_KEY` behaves as an admin-compatible token for backward compatibility.
+The legacy `server.api_key` / `RALLEH_MEMORY_API_KEY` behaves as an admin-compatible token for backward compatibility.
 
 Unauthorized responses are JSON:
 
@@ -44,7 +44,7 @@ Unauthorized responses are JSON:
 
 ## Write limits
 
-JSON write endpoints are limited by `server.max_body_bytes` / `ENGRAM_MAX_BODY_BYTES`.
+JSON write endpoints are limited by `server.max_body_bytes` / `RALLEH_MEMORY_MAX_BODY_BYTES`.
 Oversized bodies return:
 
 ```json
@@ -74,7 +74,7 @@ Search results include deterministic `citations`, `rank_score`, and `retrieval_s
 {
   "object_id": "mem-1",
   "type": "decision",
-  "content": "Use ENGRAM for governed long-term memory.",
+  "content": "Use Ralleh Memory for governed long-term memory.",
   "source_refs": ["adr:0001"],
   "confidence": 0.85,
   "classification": "product",
@@ -91,17 +91,17 @@ Allowed source ref prefixes are `adr:`, `chat:`, `spec:`, `meeting:`, `task:`, `
 
 ## Retention and compaction
 
-`engramctl retention` produces a report-only audit of retention candidates:
+`rmemctl retention` produces a report-only audit of retention candidates:
 
 ```bash
-engramctl retention --config ./configs/example.yaml
-engramctl retention --config ./configs/example.yaml --event-retention-days 120 --deprecated-memory-retention-days 365 --stale-memory-days 45 --max-candidates 100
+rmemctl retention --config ./configs/example.yaml
+rmemctl retention --config ./configs/example.yaml --event-retention-days 120 --deprecated-memory-retention-days 365 --stale-memory-days 45 --max-candidates 100
 ```
 
-`engramctl compact --apply` performs safe cleanup:
+`rmemctl compact --apply` performs safe cleanup:
 
 ```bash
-engramctl compact --config ./configs/example.yaml --apply
+rmemctl compact --config ./configs/example.yaml --apply
 ```
 
 Cleanup deletes only:
@@ -113,25 +113,25 @@ Accepted stale memory older than `retention.stale_memory_days` is reported for r
 
 Environment overrides:
 
-- `ENGRAM_RETENTION_EVENT_DAYS`
-- `ENGRAM_RETENTION_DEPRECATED_MEMORY_DAYS`
-- `ENGRAM_RETENTION_STALE_MEMORY_DAYS`
-- `ENGRAM_RETENTION_MAX_CANDIDATES`
+- `RALLEH_MEMORY_RETENTION_EVENT_DAYS`
+- `RALLEH_MEMORY_RETENTION_DEPRECATED_MEMORY_DAYS`
+- `RALLEH_MEMORY_RETENTION_STALE_MEMORY_DAYS`
+- `RALLEH_MEMORY_RETENTION_MAX_CANDIDATES`
 
 ## Portable JSONL
 
-`engramctl export` and `engramctl import` use newline-delimited JSON records for migrations and audits.
+`rmemctl export` and `rmemctl import` use newline-delimited JSON records for migrations and audits.
 
 Event record:
 
 ```json
-{"kind":"event","version":"engram.portable.v1","event":{"event_id":"evt-1","event_type":"task.completed","environment_id":"local","occurred_at":"2026-05-23T19:45:00Z","data":{"ok":true}}}
+{"kind":"event","version":"rmem.portable.v1","event":{"event_id":"evt-1","event_type":"task.completed","environment_id":"local","occurred_at":"2026-05-23T19:45:00Z","data":{"ok":true}}}
 ```
 
 Memory record:
 
 ```json
-{"kind":"memory_object","version":"engram.portable.v1","memory":{"object_id":"mem-1","type":"decision","schema_version":"v1","content":"Use ENGRAM.","source_refs":["spec:portable-jsonl"],"confidence":0.8,"classification":"operations","scope":"local","status":"accepted"}}
+{"kind":"memory_object","version":"rmem.portable.v1","memory":{"object_id":"mem-1","type":"decision","schema_version":"v1","content":"Use Ralleh Memory.","source_refs":["spec:portable-jsonl"],"confidence":0.8,"classification":"operations","scope":"local","status":"accepted"}}
 ```
 
 Imports validate records, skip duplicates, and can reindex imported memory into Qdrant.

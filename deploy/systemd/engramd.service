@@ -1,16 +1,16 @@
 [Unit]
-Description=ENGRAM (Docker Compose)
+Description=Ralleh Memory (rmem, Docker Compose)
 After=network-online.target docker.service
 Wants=network-online.target
 Requires=docker.service
 
 [Service]
 Type=simple
-EnvironmentFile=-/etc/default/engramd
+EnvironmentFile=-/etc/default/rmemd
 WorkingDirectory=/
-ExecStart=/usr/bin/env bash -lc 'cd "${ENGRAM_COMPOSE_DIR:-/opt/engram}" && docker compose up --build --remove-orphans'
-ExecStop=/usr/bin/env bash -lc 'cd "${ENGRAM_COMPOSE_DIR:-/opt/engram}" && docker compose down'
-ExecReload=/usr/bin/env bash -lc 'cd "${ENGRAM_COMPOSE_DIR:-/opt/engram}" && docker compose up -d --build --remove-orphans'
+ExecStart=/usr/bin/env bash -lc 'cd "${RALLEH_MEMORY_COMPOSE_DIR:-/opt/rmem}" && docker compose up --build --remove-orphans'
+ExecStop=/usr/bin/env bash -lc 'cd "${RALLEH_MEMORY_COMPOSE_DIR:-/opt/rmem}" && docker compose down'
+ExecReload=/usr/bin/env bash -lc 'cd "${RALLEH_MEMORY_COMPOSE_DIR:-/opt/rmem}" && docker compose up -d --build --remove-orphans'
 Restart=always
 RestartSec=3s
 TimeoutStartSec=0

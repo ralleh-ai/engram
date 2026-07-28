@@ -1,4 +1,4 @@
-# Benchmark Suite (CORTEX #467)
+# Benchmark Suite
 
 This repo now includes practical incremental benchmarks for:
 - embedding throughput (`internal/embedding`)

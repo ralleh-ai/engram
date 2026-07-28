@@ -14,9 +14,9 @@ Date: 2026-06-16
   - `feature.working_memory_sessions`
   - `feature.working_memory_queues`
   - `storage.redis_url`
-  - `storage.redis_key_prefix` (default: `engram`)
+  - `storage.redis_key_prefix` (default: `rmem`)
   - env overrides for all above
-- Added runtime gating in `engramd` and doctor checks in `engramctl`.
+- Added runtime gating in `rmemd` and doctor checks in `rmemctl`.
 - Added unit tests:
   - `internal/storage/redis/working_memory_test.go`
   - config validation/override coverage for feature-flag + redis requirements.

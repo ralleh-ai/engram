@@ -6,8 +6,8 @@ Date: 2026-06-16
 ## Delivered
 - Established Docker Compose as the canonical deployment/runtime path in documentation.
 - Added a derived systemd path that supervises the same Compose runtime:
-  - Updated `deploy/systemd/engramd.service` to run `docker compose` (`up/down/reload`) from `ENGRAM_COMPOSE_DIR`.
-  - Added `deploy/systemd/engramd.env.example` for `/etc/default/engramd` overrides.
+  - Updated `deploy/systemd/rmemd.service` to run `docker compose` (`up/down/reload`) from `RALLEH_MEMORY_COMPOSE_DIR`.
+  - Added `deploy/systemd/rmemd.env.example` for `/etc/default/rmemd` overrides.
 - Updated operator docs to match containerized operations:
   - `docs/RUNBOOK.md` install/upgrade/triage/backup/restore/reindex examples now use Compose-first workflows.
   - `README.md` quick-start now labels Compose as canonical and documents the systemd-derived path.
@@ -21,8 +21,8 @@ Date: 2026-06-16
 
 ## Verification
 - Documentation/artifact consistency verified by inspection:
-  - `deploy/systemd/engramd.service`
-  - `deploy/systemd/engramd.env.example`
+  - `deploy/systemd/rmemd.service`
+  - `deploy/systemd/rmemd.env.example`
   - `docs/RUNBOOK.md`
   - `README.md`
   - `scripts/install.sh`

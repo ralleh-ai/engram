@@ -14,9 +14,9 @@ Date: 2026-06-16
 - Added new telemetry package:
   - `internal/telemetry/observability.go`
   - Prometheus metrics:
-    - `engram_operation_total{operation,status}`
-    - `engram_operation_duration_seconds{operation}`
-  - OTEL spans emitted using `otel.Tracer("engram")`.
+    - `rmem_operation_total{operation,status}`
+    - `rmem_operation_duration_seconds{operation}`
+  - OTEL spans emitted using `otel.Tracer("rmem")`.
 - Expanded `/metrics` output to include gathered Prometheus exposition from registered collectors, preserving existing quality metric lines.
 - Added tests:
   - `internal/telemetry/observability_test.go`

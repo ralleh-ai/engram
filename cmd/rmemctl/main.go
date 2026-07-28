@@ -81,9 +81,9 @@ func main() {
 		_ = fs.Parse(os.Args[2:])
 		runImport(*configPath, *file, *dryRun, *reindex)
 	case "init":
-		dataDir := fs.String("data-dir", "./data", "directory for ENGRAM runtime data")
+		dataDir := fs.String("data-dir", "./data", "directory for Ralleh Memory runtime data")
 		qdrantURL := fs.String("qdrant-url", "http://127.0.0.1:6333", "Qdrant URL; use empty string to disable semantic indexing")
-		qdrantCollection := fs.String("qdrant-collection", "engram_memory", "Qdrant collection name")
+		qdrantCollection := fs.String("qdrant-collection", "rmem_memory", "Qdrant collection name")
 		bind := fs.String("bind", "127.0.0.1", "server bind address")
 		port := fs.Int("port", 8787, "server port")
 		apiKey := fs.String("api-key", "", "optional legacy admin API bearer token")
@@ -215,10 +215,10 @@ func main() {
 }
 
 func usage() {
-	fmt.Println("usage: engramctl <init|status|stats|doctor|repair|promote|dream|migrate|quality|report|retention|compact|reindex|rebuild-index|export|import|backup|restore|health|ingest|curate|search|get|correct|deprecate|history|graph> [--config path]")
+	fmt.Println("usage: rmemctl <init|status|stats|doctor|repair|promote|dream|migrate|quality|report|retention|compact|reindex|rebuild-index|export|import|backup|restore|health|ingest|curate|search|get|correct|deprecate|history|graph> [--config path]")
 }
 
-const portableVersion = "engram.portable.v1"
+const portableVersion = "rmem.portable.v1"
 
 type portableRecord struct {
 	Kind     string                      `json:"kind"`
@@ -271,7 +271,7 @@ func runInit(configPath string, opts initOptions) {
 		log.Fatalf("create config dir: %v", err)
 	}
 
-	sqlitePath := filepath.Join(dataDir, "engram.sqlite")
+	sqlitePath := filepath.Join(dataDir, "rmem.sqlite")
 	qdrantCollection := strings.TrimSpace(opts.QdrantCollection)
 	if strings.TrimSpace(opts.QdrantURL) == "" {
 		qdrantCollection = ""
@@ -362,7 +362,7 @@ func runLocalCommand(cmd, configPath string) {
 		if err != nil {
 			log.Fatalf("count memory objects: %v", err)
 		}
-		fmt.Printf("engramctl status OK\nserver=%s:%d sqlite=%s\nevent_count=%d\nmemory_object_count=%d\n", cfg.Server.Bind, cfg.Server.Port, cfg.Storage.SQLitePath, eventCount, memoryCount)
+		fmt.Printf("rmemctl status OK\nserver=%s:%d sqlite=%s\nevent_count=%d\nmemory_object_count=%d\n", cfg.Server.Bind, cfg.Server.Port, cfg.Storage.SQLitePath, eventCount, memoryCount)
 	case "stats":
 		if err := store.ApplyMigrations(); err != nil {
 			log.Fatalf("migrations: %v", err)
@@ -372,7 +372,7 @@ func runLocalCommand(cmd, configPath string) {
 		if err := store.ApplyMigrations(); err != nil {
 			log.Fatalf("migrations: %v", err)
 		}
-		fmt.Printf("engramctl migrate OK (sqlite=%s)\n", cfg.Storage.SQLitePath)
+		fmt.Printf("rmemctl migrate OK (sqlite=%s)\n", cfg.Storage.SQLitePath)
 	case "quality":
 		if err := store.ApplyMigrations(); err != nil {
 			log.Fatalf("migrations: %v", err)
@@ -486,7 +486,7 @@ func runExport(configPath, outPath string, includeMemory, includeEvents bool, li
 			log.Fatalf("list memory objects: %v", err)
 		}
 		for _, obj := range objects {
-			env := contracts.MutationEnvelope{ActorID: "engram-export", MutationID: "export-" + obj.ObjectID, Signature: "portable-jsonl"}
+			env := contracts.MutationEnvelope{ActorID: "rmem-export", MutationID: "export-" + obj.ObjectID, Signature: "portable-jsonl"}
 			rec := portableRecord{Kind: "memory_object", Version: portableVersion, Memory: &obj, Envelope: &env}
 			if err := enc.Encode(rec); err != nil {
 				log.Fatalf("write memory record: %v", err)
@@ -568,7 +568,7 @@ func runImport(configPath, filePath string, dryRun, doReindex bool) {
 			if err := obj.NormalizeAndValidate(time.Now().UTC()); err != nil {
 				log.Fatalf("validate memory %s: %v", obj.ObjectID, err)
 			}
-			env := contracts.MutationEnvelope{ActorID: "engram-import", MutationID: "import-" + obj.ObjectID, Signature: "portable-jsonl"}
+			env := contracts.MutationEnvelope{ActorID: "rmem-import", MutationID: "import-" + obj.ObjectID, Signature: "portable-jsonl"}
 			if rec.Envelope != nil {
 				env = *rec.Envelope
 			}
@@ -619,7 +619,7 @@ func runBackup(configPath, outPath string) {
 	outPath = strings.TrimSpace(outPath)
 	if outPath == "" {
 		stamp := time.Now().UTC().Format("20060102T150405Z")
-		outPath = filepath.Join(filepath.Dir(cfg.Storage.SQLitePath), "engram-"+stamp+".sqlite.bak")
+		outPath = filepath.Join(filepath.Dir(cfg.Storage.SQLitePath), "rmem-"+stamp+".sqlite.bak")
 	}
 	if err := copyFile(cfg.Storage.SQLitePath, outPath); err != nil {
 		log.Fatalf("backup sqlite: %v", err)
@@ -782,7 +782,7 @@ func runPromoteCandidates(configPath string, limit int, minScore float64) {
 
 	writePrettyJSON(map[string]any{
 		"status":       "ok",
-		"service":      "engramctl promote",
+		"service":      "rmemctl promote",
 		"evaluated":    evaluated,
 		"queued":       queued,
 		"min_score":    minScore,
@@ -829,7 +829,7 @@ func runDreamCycle(configPath string, limit, clusterMinSize, staleDays int, appl
 		}
 		writePrettyJSON(map[string]any{
 			"status":          "ok",
-			"service":         "engramctl dream",
+			"service":         "rmemctl dream",
 			"mode":            "enqueued",
 			"job_type":        dream.JobTypeCycle,
 			"job_id":          jobID,
@@ -858,7 +858,7 @@ func runDreamCycle(configPath string, limit, clusterMinSize, staleDays int, appl
 	}
 	writePrettyJSON(map[string]any{
 		"status":  "ok",
-		"service": "engramctl dream",
+		"service": "rmemctl dream",
 		"mode":    "inline",
 		"report":  report,
 	})
@@ -927,7 +927,7 @@ func runDoctor(configPath string) {
 		} else if exists, err := qdrantClient.CollectionExists(ctx); err != nil {
 			addCheck("vector index healthy", "fail", err.Error())
 		} else if !exists {
-			addCheck("vector index healthy", "warn", "qdrant collection not found; run engramctl reindex")
+			addCheck("vector index healthy", "warn", "qdrant collection not found; run rmemctl reindex")
 		} else {
 			addCheck("vector index healthy", "pass", "qdrant collection reachable")
 		}
@@ -986,7 +986,7 @@ func writeDoctorSummary(cfg config.Config, checks []doctorCheck) {
 	}
 	writePrettyJSON(map[string]any{
 		"status":       map[bool]string{true: "ok", false: "degraded"}[fail == 0],
-		"service":      "engramctl doctor",
+		"service":      "rmemctl doctor",
 		"server":       fmt.Sprintf("%s:%d", cfg.Server.Bind, cfg.Server.Port),
 		"generated_at": time.Now().UTC().Format(time.RFC3339),
 		"summary":      map[string]int{"pass": pass, "warn": warn, "fail": fail},
@@ -1067,7 +1067,7 @@ func runRepair(configPath string, doReindex bool) {
 
 	writePrettyJSON(map[string]any{
 		"status":       "ok",
-		"service":      "engramctl repair",
+		"service":      "rmemctl repair",
 		"generated_at": time.Now().UTC().Format(time.RFC3339),
 		"actions":      actions,
 	})

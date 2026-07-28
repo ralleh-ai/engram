@@ -1,31 +1,31 @@
-# ENGRAM v1 Operator Runbook
+# Ralleh Memory v1 Operator Runbook
 
 ## Install (canonical: Docker Compose)
 
 ```bash
-git clone https://github.com/ralleh-ai/ralleh-memory.git /opt/engram
-cd /opt/engram
-sudo cp deploy/systemd/engramd.env.example /etc/default/engramd
-sudoedit /etc/default/engramd
+git clone https://github.com/ralleh-ai/ralleh-memory.git /opt/rmem
+cd /opt/rmem
+sudo cp deploy/systemd/rmemd.env.example /etc/default/rmemd
+sudoedit /etc/default/rmemd
 sudo systemctl daemon-reload
-sudo systemctl enable --now engramd
+sudo systemctl enable --now rmemd
 ```
 
 Validate:
 
 ```bash
-cd /opt/engram
+cd /opt/rmem
 docker compose ps
-docker compose logs --tail=100 engramd
+docker compose logs --tail=100 rmemd
 curl -fsS http://127.0.0.1:8787/v1/health
 ```
 
 ## Upgrade
 
 ```bash
-cd /opt/engram
+cd /opt/rmem
 git pull
-sudo systemctl restart engramd
+sudo systemctl restart rmemd
 curl -fsS http://127.0.0.1:8787/v1/health
 ```
 
@@ -34,8 +34,8 @@ curl -fsS http://127.0.0.1:8787/v1/health
 Run after Qdrant collection changes, embedding changes, or restore:
 
 ```bash
-cd /opt/engram
-docker compose exec engramd engramctl reindex --config /etc/engram/engram.yaml
+cd /opt/rmem
+docker compose exec rmemd rmemctl reindex --config /etc/rmem/rmem.yaml
 ```
 
 ## Retention and compaction
@@ -43,15 +43,15 @@ docker compose exec engramd engramctl reindex --config /etc/engram/engram.yaml
 Always review the report before applying cleanup:
 
 ```bash
-cd /opt/engram
-docker compose exec engramd engramctl retention --config /etc/engram/engram.yaml
+cd /opt/rmem
+docker compose exec rmemd rmemctl retention --config /etc/rmem/rmem.yaml
 ```
 
 If the report is acceptable, compact explicit cleanup candidates:
 
 ```bash
-cd /opt/engram
-docker compose exec engramd engramctl compact --config /etc/engram/engram.yaml --apply
+cd /opt/rmem
+docker compose exec rmemd rmemctl compact --config /etc/rmem/rmem.yaml --apply
 ```
 
 `compact --apply` deletes old raw ingested events and old deprecated memory objects only. Accepted stale memory is review-only and must be corrected/deprecated by a governed workflow before it can become a delete candidate.
@@ -59,8 +59,8 @@ docker compose exec engramd engramctl compact --config /etc/engram/engram.yaml -
 ## Backup
 
 ```bash
-cd /opt/engram
-docker compose exec engramd engramctl backup --config /etc/engram/engram.yaml --out /app/data/backups/engram-$(date -u +%Y%m%dT%H%M%SZ).sqlite.bak
+cd /opt/rmem
+docker compose exec rmemd rmemctl backup --config /etc/rmem/rmem.yaml --out /app/data/backups/rmem-$(date -u +%Y%m%dT%H%M%SZ).sqlite.bak
 ```
 
 ## Restore
@@ -68,11 +68,11 @@ docker compose exec engramd engramctl backup --config /etc/engram/engram.yaml --
 Stop the service first to avoid SQLite write races:
 
 ```bash
-sudo systemctl stop engramd
-cd /opt/engram
-docker compose run --rm engramd engramctl restore --config /etc/engram/engram.yaml --from /app/data/backups/engram.sqlite.bak
-docker compose run --rm engramd engramctl reindex --config /etc/engram/engram.yaml
-sudo systemctl start engramd
+sudo systemctl stop rmemd
+cd /opt/rmem
+docker compose run --rm rmemd rmemctl restore --config /etc/rmem/rmem.yaml --from /app/data/backups/rmem.sqlite.bak
+docker compose run --rm rmemd rmemctl reindex --config /etc/rmem/rmem.yaml
+sudo systemctl start rmemd
 curl -fsS http://127.0.0.1:8787/v1/health
 ```
 
@@ -83,19 +83,19 @@ curl -fsS http://127.0.0.1:8787/v1/health
 1. Check service:
 
 ```bash
-systemctl status engramd --no-pager
-journalctl -u engramd -n 200 --no-pager
-cd /opt/engram
+systemctl status rmemd --no-pager
+journalctl -u rmemd -n 200 --no-pager
+cd /opt/rmem
 docker compose ps
-docker compose logs --tail=200 engramd
+docker compose logs --tail=200 rmemd
 ```
 
 2. Check health and quality:
 
 ```bash
-cd /opt/engram
-docker compose exec engramd engramctl health --config /etc/engram/engram.yaml
-docker compose exec engramd engramctl quality --config /etc/engram/engram.yaml
+cd /opt/rmem
+docker compose exec rmemd rmemctl health --config /etc/rmem/rmem.yaml
+docker compose exec rmemd rmemctl quality --config /etc/rmem/rmem.yaml
 ```
 
 3. Check Qdrant collection:
@@ -104,12 +104,12 @@ docker compose exec engramd engramctl quality --config /etc/engram/engram.yaml
 curl -fsS http://127.0.0.1:6333/collections
 ```
 
-4. If semantic results are missing but SQLite memory exists, run `docker compose exec engramd engramctl reindex --config /etc/engram/engram.yaml`.
+4. If semantic results are missing but SQLite memory exists, run `docker compose exec rmemd rmemctl reindex --config /etc/rmem/rmem.yaml`.
 
 ## Rollback
 
 1. Stop service.
-2. Check out the previous known-good revision under `/opt/engram` (or restore previous image tags if pinned).
+2. Check out the previous known-good revision under `/opt/rmem` (or restore previous image tags if pinned).
 3. Start service and verify health.
 4. Restore SQLite backup if schema/data rollback is required.
 5. Run health checks before reopening traffic.

@@ -1,19 +1,19 @@
 {
-  "id": "engram",
+  "id": "rmem",
   "name": "Ralleh Memory",
   "description": "Governed Ralleh Memory corpus, tools, and OpenClaw fallback integration.",
   "version": "0.1.0",
   "activation": { "onStartup": true },
   "contracts": {
-    "tools": ["engram_status", "engram_search", "engram_get", "engram_curate"]
+    "tools": ["rmem_status", "rmem_search", "rmem_get", "rmem_curate"]
   },
   "toolMetadata": {
-    "engram_curate": { "optional": true }
+    "rmem_curate": { "optional": true }
   },
   "uiHints": {
     "apiKey": { "label": "Ralleh Memory API key", "sensitive": true },
     "endpoint": { "label": "Ralleh Memory endpoint", "placeholder": "http://127.0.0.1:8787" },
-    "configPath": { "label": "engram.yaml path", "placeholder": "~/.config/engram/engram.yaml" }
+    "configPath": { "label": "rmem.yaml path", "placeholder": "~/.config/rmem/rmem.yaml" }
   },
   "configSchema": {
     "type": "object",
@@ -21,8 +21,8 @@
     "properties": {
       "endpoint": { "type": "string", "default": "http://127.0.0.1:8787" },
       "apiKey": { "type": "string" },
-      "configPath": { "type": "string", "default": "~/.config/engram/engram.yaml" },
-      "engramctl": { "type": "string", "default": "engramctl" },
+      "configPath": { "type": "string", "default": "~/.config/rmem/rmem.yaml" },
+      "rmemctl": { "type": "string", "default": "rmemctl" },
       "fallbackToCli": { "type": "boolean", "default": true },
       "timeoutMs": { "type": "number", "minimum": 100, "default": 5000 },
       "defaultLimit": { "type": "number", "minimum": 1, "maximum": 50, "default": 5 },

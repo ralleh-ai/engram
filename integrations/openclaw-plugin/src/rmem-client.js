@@ -4,16 +4,16 @@ import os from 'node:os';
 import path from 'node:path';
 
 const DEFAULT_ENDPOINT = 'http://127.0.0.1:8787';
-const DEFAULT_CONFIG_PATH = '~/.config/engram/engram.yaml';
-const DEFAULT_ENGRAMCTL = 'engramctl';
+const DEFAULT_CONFIG_PATH = '~/.config/rmem/rmem.yaml';
+const DEFAULT_RMEMCTL = 'rmemctl';
 
-export function resolveEngramConfig(raw = {}) {
+export function resolveRmemConfig(raw = {}) {
   const cfg = raw && typeof raw === 'object' ? raw : {};
   return {
-    endpoint: trim(cfg.endpoint) || trim(process.env.ENGRAM_ENDPOINT) || trim(process.env.ENGRAM_URL) || DEFAULT_ENDPOINT,
-    apiKey: trim(cfg.apiKey) || trim(process.env.ENGRAM_API_KEY) || trim(process.env.ENGRAM_READ_API_KEY) || trim(process.env.ENGRAM_ADMIN_API_KEY) || '',
-    configPath: expandHome(trim(cfg.configPath) || trim(process.env.ENGRAM_CONFIG) || DEFAULT_CONFIG_PATH),
-    engramctl: trim(cfg.engramctl) || trim(process.env.ENGRAMCTL_BIN) || DEFAULT_ENGRAMCTL,
+    endpoint: trim(cfg.endpoint) || trim(process.env.RALLEH_MEMORY_ENDPOINT) || trim(process.env.RALLEH_MEMORY_URL) || DEFAULT_ENDPOINT,
+    apiKey: trim(cfg.apiKey) || trim(process.env.RALLEH_MEMORY_API_KEY) || trim(process.env.RALLEH_MEMORY_READ_API_KEY) || trim(process.env.RALLEH_MEMORY_ADMIN_API_KEY) || '',
+    configPath: expandHome(trim(cfg.configPath) || trim(process.env.RALLEH_MEMORY_CONFIG) || DEFAULT_CONFIG_PATH),
+    rmemctl: trim(cfg.rmemctl) || trim(process.env.RMEMCTL_BIN) || DEFAULT_RMEMCTL,
     fallbackToCli: cfg.fallbackToCli !== false,
     timeoutMs: positiveInt(cfg.timeoutMs, 5000),
     defaultLimit: positiveInt(cfg.defaultLimit, 5),
@@ -22,8 +22,8 @@ export function resolveEngramConfig(raw = {}) {
   };
 }
 
-export function createEngramClient(rawConfig = {}) {
-  const config = resolveEngramConfig(rawConfig);
+export function createRmemClient(rawConfig = {}) {
+  const config = resolveRmemConfig(rawConfig);
   return {
     config,
     async health() {
@@ -37,13 +37,13 @@ export function createEngramClient(rawConfig = {}) {
       }
       if (config.fallbackToCli) {
         try {
-          const status = runEngramctlJSON(config, ['health', '--config', config.configPath]);
+          const status = runRmemctlJSON(config, ['health', '--config', config.configPath]);
           return { transport: 'cli', ...status };
         } catch (err) {
           errors.push(`cli: ${formatError(err)}`);
         }
       }
-      throw new Error(`ENGRAM unavailable (${errors.join('; ') || 'no transport configured'})`);
+      throw new Error(`Ralleh Memory unavailable (${errors.join('; ') || 'no transport configured'})`);
     },
     async search(params = {}) {
       const query = trim(params.query ?? params.q);
@@ -76,12 +76,12 @@ export function createEngramClient(rawConfig = {}) {
           if (minConfidence > 0) args.push('--min-confidence', String(minConfidence));
           if (cursor) args.push('--cursor', cursor);
           if (includeEvents) args.push('--include-events');
-          return normalizeSearchResponse(runEngramctlJSON(config, args));
+          return normalizeSearchResponse(runRmemctlJSON(config, args));
         } catch (err) {
           errors.push(`cli: ${formatError(err)}`);
         }
       }
-      throw new Error(`ENGRAM search failed (${errors.join('; ')})`);
+      throw new Error(`Ralleh Memory search failed (${errors.join('; ')})`);
     },
     async get(objectID) {
       const id = trim(objectID);
@@ -97,13 +97,13 @@ export function createEngramClient(rawConfig = {}) {
       }
       if (config.fallbackToCli) {
         try {
-          const result = runEngramctlJSON(config, ['get', '--config', config.configPath, '--id', id]);
+          const result = runRmemctlJSON(config, ['get', '--config', config.configPath, '--id', id]);
           return result.memory ?? result;
         } catch (err) {
           errors.push(`cli: ${formatError(err)}`);
         }
       }
-      throw new Error(`ENGRAM get failed (${errors.join('; ')})`);
+      throw new Error(`Ralleh Memory get failed (${errors.join('; ')})`);
     },
     async curate(input = {}) {
       const payload = {
@@ -138,13 +138,13 @@ export function createEngramClient(rawConfig = {}) {
       }
       if (config.fallbackToCli) {
         try {
-          const result = runEngramctlJSON(config, ['curate', '--config', config.configPath, '--json', JSON.stringify(payload)]);
+          const result = runRmemctlJSON(config, ['curate', '--config', config.configPath, '--json', JSON.stringify(payload)]);
           return result.memory ?? result;
         } catch (err) {
           errors.push(`cli: ${formatError(err)}`);
         }
       }
-      throw new Error(`ENGRAM curate failed (${errors.join('; ')})`);
+      throw new Error(`Ralleh Memory curate failed (${errors.join('; ')})`);
     },
   };
 }
@@ -157,18 +157,18 @@ export function toCorpusSearchResult(row) {
     : sourceRefs.join('; ');
   const score = Number(row.rank_score ?? row.semantic_score ?? row.confidence ?? row.score ?? 0);
   return {
-    corpus: 'engram',
-    path: id ? `engram://${row.event_id ? 'event' : 'memory'}/${id}` : 'engram://result',
-    title: id || row.type || row.event_type || 'ENGRAM result',
+    corpus: 'rmem',
+    path: id ? `rmem://${row.event_id ? 'event' : 'memory'}/${id}` : 'rmem://result',
+    title: id || row.type || row.event_type || 'Ralleh Memory result',
     kind: row.event_id ? 'event' : (row.type || 'memory_object'),
     score: Number.isFinite(score) ? score : 0,
     snippet: trim(row.content) || trim(row.event_type) || JSON.stringify(row.data ?? row).slice(0, 1000),
     id,
     citation,
-    source: 'ENGRAM',
-    provenanceLabel: row.provenance_hash || citation || 'ENGRAM',
+    source: 'Ralleh Memory',
+    provenanceLabel: row.provenance_hash || citation || 'Ralleh Memory',
     sourceType: row.event_id ? 'event' : 'memory_object',
-    sourcePath: sourceRefs[0] || row.retrieval_source || 'engram',
+    sourcePath: sourceRefs[0] || row.retrieval_source || 'rmem',
     updatedAt: row.updated_at || row.created_at || row.occurred_at,
   };
 }
@@ -176,9 +176,9 @@ export function toCorpusSearchResult(row) {
 export function toCorpusGetResult(memory) {
   const id = trim(memory.object_id ?? memory.id);
   return {
-    corpus: 'engram',
-    path: id ? `engram://memory/${id}` : 'engram://memory',
-    title: id || memory.type || 'ENGRAM memory',
+    corpus: 'rmem',
+    path: id ? `rmem://memory/${id}` : 'rmem://memory',
+    title: id || memory.type || 'Ralleh Memory memory',
     kind: memory.type || 'memory_object',
     content: JSON.stringify(memory, null, 2),
     fromLine: 1,
@@ -215,16 +215,16 @@ async function httpJSON(config, urlPath, opts = {}) {
   }
 }
 
-function runEngramctlJSON(config, args) {
-  if (!config.engramctl || (config.engramctl.includes('/') && !existsSync(config.engramctl))) {
-    throw new Error(`engramctl not found: ${config.engramctl}`);
+function runRmemctlJSON(config, args) {
+  if (!config.rmemctl || (config.rmemctl.includes('/') && !existsSync(config.rmemctl))) {
+    throw new Error(`rmemctl not found: ${config.rmemctl}`);
   }
-  const res = spawnSync(config.engramctl, args, { encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 });
-  if (res.status !== 0) throw new Error((res.stderr || res.stdout || `engramctl exited ${res.status}`).trim());
+  const res = spawnSync(config.rmemctl, args, { encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 });
+  if (res.status !== 0) throw new Error((res.stderr || res.stdout || `rmemctl exited ${res.status}`).trim());
   try {
     return JSON.parse(res.stdout || '{}');
   } catch (err) {
-    throw new Error(`invalid engramctl JSON: ${err.message}; stdout=${res.stdout.slice(0, 500)}`);
+    throw new Error(`invalid rmemctl JSON: ${err.message}; stdout=${res.stdout.slice(0, 500)}`);
   }
 }
 

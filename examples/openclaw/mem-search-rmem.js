@@ -1,17 +1,17 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * OpenClaw ENGRAM search adapter.
+ * OpenClaw Ralleh Memory search adapter.
  *
  * Drop this into an OpenClaw workspace as scripts/memory/mem-search.js, or call it
- * from your existing memory_search fallback path. It uses engramctl so auth,
- * citations, governance filters, and pagination stay consistent with ENGRAM.
+ * from your existing memory_search fallback path. It uses rmemctl so auth,
+ * citations, governance filters, and pagination stay consistent with Ralleh Memory.
  */
 
 const { spawnSync } = require('child_process');
 
-const ENGRAMCTL = process.env.ENGRAMCTL_BIN || 'engramctl';
-const ENGRAM_CONFIG = process.env.ENGRAM_CONFIG || './engram.yaml';
+const RMEMCTL = process.env.RMEMCTL_BIN || 'rmemctl';
+const RALLEH_MEMORY_CONFIG = process.env.RALLEH_MEMORY_CONFIG || './rmem.yaml';
 const args = process.argv.slice(2);
 
 function flag(name, fallback = '') {
@@ -27,13 +27,13 @@ const query = args.filter((arg, i) => {
 }).join(' ').trim();
 
 if (!query) {
-  console.error('Usage: mem-search-engram.js "query" [--limit N] [--min-confidence N] [--json]');
+  console.error('Usage: mem-search-rmem.js "query" [--limit N] [--min-confidence N] [--json]');
   process.exit(2);
 }
 
 const ctlArgs = [
   'search',
-  '--config', ENGRAM_CONFIG,
+  '--config', RALLEH_MEMORY_CONFIG,
   '--q', query,
   '--limit', flag('limit', '5'),
   '--status', flag('status', 'accepted'),
@@ -42,7 +42,7 @@ const ctlArgs = [
 if (flag('cursor')) ctlArgs.push('--cursor', flag('cursor'));
 if (has('include-events')) ctlArgs.push('--include-events');
 
-const res = spawnSync(ENGRAMCTL, ctlArgs, { encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 });
+const res = spawnSync(RMEMCTL, ctlArgs, { encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 });
 if (res.stdout) process.stdout.write(res.stdout);
 if (res.stderr) process.stderr.write(res.stderr);
 process.exit(res.status ?? 1);

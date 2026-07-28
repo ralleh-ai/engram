@@ -15,11 +15,11 @@ func TestObserveAndGatherPrometheusText(t *testing.T) {
 	if err != nil {
 		t.Fatalf("gather prometheus text: %v", err)
 	}
-	if !strings.Contains(text, "engram_operation_total") {
-		t.Fatalf("expected engram_operation_total metric, got: %s", text)
+	if !strings.Contains(text, "rmem_operation_total") {
+		t.Fatalf("expected rmem_operation_total metric, got: %s", text)
 	}
-	if !strings.Contains(text, "engram_operation_duration_seconds") {
-		t.Fatalf("expected engram_operation_duration_seconds metric, got: %s", text)
+	if !strings.Contains(text, "rmem_operation_duration_seconds") {
+		t.Fatalf("expected rmem_operation_duration_seconds metric, got: %s", text)
 	}
 }
 

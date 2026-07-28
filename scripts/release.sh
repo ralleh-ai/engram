@@ -26,12 +26,12 @@ make clean build
 out="dist/$version"
 rm -rf "$out"
 mkdir -p "$out"
-cp bin/engramd bin/engramctl "$out/"
+cp bin/rmemd bin/rmemctl "$out/"
 cp README.md LICENSE DEVELOPMENT_PLAN.md "$out/"
 cp -R configs deploy scripts "$out/"
 (
   cd "$out"
-  sha256sum engramd engramctl > SHA256SUMS
+  sha256sum rmemd rmemctl > SHA256SUMS
 )
 
 echo "release artifacts ready: $out"

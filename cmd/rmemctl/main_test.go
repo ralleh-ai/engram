@@ -21,8 +21,8 @@ func TestPortableJSONLImportExportRoundTrip(t *testing.T) {
 	cfgPath := writeTestConfig(t, dir)
 	fixturePath := filepath.Join(dir, "fixture.jsonl")
 	if err := os.WriteFile(fixturePath, []byte(strings.Join([]string{
-		`{"kind":"event","version":"engram.portable.v1","event":{"event_id":"portable-event-1","event_type":"portable.smoke","environment_id":"test","occurred_at":"2026-05-23T19:50:00Z","data":{"ok":true}}}`,
-		`{"kind":"memory_object","version":"engram.portable.v1","memory":{"object_id":"portable-memory-1","type":"decision","schema_version":"v1","content":"Portable JSONL moves governed memory between ENGRAM instances","source_refs":["spec:portable-jsonl"],"confidence":0.88,"classification":"operations","scope":"local","status":"accepted","created_at":"2026-05-23T19:50:00Z","updated_at":"2026-05-23T19:50:00Z"},"envelope":{"actor_id":"test","mutation_id":"portable-mut-1","signature":"portable-sig"}}`,
+		`{"kind":"event","version":"rmem.portable.v1","event":{"event_id":"portable-event-1","event_type":"portable.smoke","environment_id":"test","occurred_at":"2026-05-23T19:50:00Z","data":{"ok":true}}}`,
+		`{"kind":"memory_object","version":"rmem.portable.v1","memory":{"object_id":"portable-memory-1","type":"decision","schema_version":"v1","content":"Portable JSONL moves governed memory between rmem instances","source_refs":["spec:portable-jsonl"],"confidence":0.88,"classification":"operations","scope":"local","status":"accepted","created_at":"2026-05-23T19:50:00Z","updated_at":"2026-05-23T19:50:00Z"},"envelope":{"actor_id":"test","mutation_id":"portable-mut-1","signature":"portable-sig"}}`,
 		"",
 	}, "\n")), 0o600); err != nil {
 		t.Fatalf("write fixture: %v", err)
@@ -31,7 +31,7 @@ func TestPortableJSONLImportExportRoundTrip(t *testing.T) {
 	runImport(cfgPath, fixturePath, true, false)
 	runImport(cfgPath, fixturePath, false, false)
 
-	store, err := sqlitestore.New(filepath.Join(dir, "engram.sqlite"))
+	store, err := sqlitestore.New(filepath.Join(dir, "rmem.sqlite"))
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -86,7 +86,7 @@ func TestRunDreamCycleEnqueueAndDoctor(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := writeTestConfig(t, dir)
 
-	store, err := sqlitestore.New(filepath.Join(dir, "engram.sqlite"))
+	store, err := sqlitestore.New(filepath.Join(dir, "rmem.sqlite"))
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -101,7 +101,7 @@ func TestRunDreamCycleEnqueueAndDoctor(t *testing.T) {
 		`{"object_id":"dream-2","type":"fact","schema_version":"v1","content":"Dream clustering groups related operational memories","source_refs":["task:seed-2"],"confidence":0.8,"classification":"operations","scope":"local","status":"accepted","created_at":"` + now + `","updated_at":"` + now + `"}`,
 	} {
 		var rec portableRecord
-		if err := json.Unmarshal([]byte(`{"kind":"memory_object","version":"engram.portable.v1","memory":`+obj+`,"envelope":{"actor_id":"test","mutation_id":"mut","signature":"sig"}}`), &rec); err != nil {
+		if err := json.Unmarshal([]byte(`{"kind":"memory_object","version":"rmem.portable.v1","memory":`+obj+`,"envelope":{"actor_id":"test","mutation_id":"mut","signature":"sig"}}`), &rec); err != nil {
 			t.Fatalf("unmarshal seed: %v", err)
 		}
 		if _, err := store.CreateMemoryObject(context.Background(), *rec.Memory, *rec.Envelope); err != nil {
@@ -160,7 +160,7 @@ func TestBackupRestoreIntegrationRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := writeTestConfig(t, dir)
 
-	store, err := sqlitestore.New(filepath.Join(dir, "engram.sqlite"))
+	store, err := sqlitestore.New(filepath.Join(dir, "rmem.sqlite"))
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -176,10 +176,10 @@ func TestBackupRestoreIntegrationRoundTrip(t *testing.T) {
 		t.Fatalf("close seeded store: %v", err)
 	}
 
-	backupPath := filepath.Join(dir, "snapshots", "engram-backup.sqlite")
+	backupPath := filepath.Join(dir, "snapshots", "rmem-backup.sqlite")
 	runBackup(cfgPath, backupPath)
 
-	store2, err := sqlitestore.New(filepath.Join(dir, "engram.sqlite"))
+	store2, err := sqlitestore.New(filepath.Join(dir, "rmem.sqlite"))
 	if err != nil {
 		t.Fatalf("reopen store: %v", err)
 	}
@@ -193,7 +193,7 @@ func TestBackupRestoreIntegrationRoundTrip(t *testing.T) {
 
 	runRestore(cfgPath, backupPath)
 
-	restoredStore, err := sqlitestore.New(filepath.Join(dir, "engram.sqlite"))
+	restoredStore, err := sqlitestore.New(filepath.Join(dir, "rmem.sqlite"))
 	if err != nil {
 		t.Fatalf("open restored store: %v", err)
 	}
@@ -206,7 +206,7 @@ func TestBackupRestoreIntegrationRoundTrip(t *testing.T) {
 		t.Fatalf("expected backup-seed-2 to be absent after restore")
 	}
 
-	matches, err := filepath.Glob(filepath.Join(dir, "engram.sqlite.pre-restore-*"))
+	matches, err := filepath.Glob(filepath.Join(dir, "rmem.sqlite.pre-restore-*"))
 	if err != nil {
 		t.Fatalf("glob pre-restore snapshots: %v", err)
 	}
@@ -247,12 +247,12 @@ func nowTime(t *testing.T) time.Time {
 
 func writeTestConfig(t *testing.T, dir string) string {
 	t.Helper()
-	cfgPath := filepath.Join(dir, "engram.yaml")
+	cfgPath := filepath.Join(dir, "rmem.yaml")
 	cfg := "server:\n" +
 		"  bind: \"127.0.0.1\"\n" +
 		"  port: 28806\n" +
 		"storage:\n" +
-		"  sqlite_path: \"" + filepath.Join(dir, "engram.sqlite") + "\"\n" +
+		"  sqlite_path: \"" + filepath.Join(dir, "rmem.sqlite") + "\"\n" +
 		"  qdrant_url: \"\"\n" +
 		"  qdrant_collection: \"\"\n" +
 		"ingestion:\n" +

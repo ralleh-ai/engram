@@ -24,13 +24,13 @@ func TestClientEnsureCollectionAndUpsert(t *testing.T) {
 	var sawUpsert bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/collections/engram_test":
+		case "/collections/rmem_test":
 			if r.Method != http.MethodPut {
 				t.Fatalf("unexpected method for collection: %s", r.Method)
 			}
 			sawCollection = true
 			writeQdrantOK(t, w, map[string]any{"status": "ok"})
-		case "/collections/engram_test/points":
+		case "/collections/rmem_test/points":
 			if r.Method != http.MethodPut {
 				t.Fatalf("unexpected method for upsert: %s", r.Method)
 			}
@@ -45,7 +45,7 @@ func TestClientEnsureCollectionAndUpsert(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client, err := New(server.URL, "engram_test")
+	client, err := New(server.URL, "rmem_test")
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
@@ -63,11 +63,11 @@ func TestClientEnsureCollectionAndUpsert(t *testing.T) {
 func TestClientEnsureCollectionTreatsAlreadyExistsAsOK(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusConflict)
-		writeQdrantOK(t, w, map[string]any{"status": map[string]any{"error": "Wrong input: Collection `engram_test` already exists!"}})
+		writeQdrantOK(t, w, map[string]any{"status": map[string]any{"error": "Wrong input: Collection `rmem_test` already exists!"}})
 	}))
 	defer server.Close()
 
-	client, err := New(server.URL, "engram_test")
+	client, err := New(server.URL, "rmem_test")
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
@@ -78,7 +78,7 @@ func TestClientEnsureCollectionTreatsAlreadyExistsAsOK(t *testing.T) {
 
 func TestClientSearch(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/collections/engram_test/points/search" {
+		if r.Method != http.MethodPost || r.URL.Path != "/collections/rmem_test/points/search" {
 			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
 		}
 		writeQdrantOK(t, w, map[string]any{
@@ -91,7 +91,7 @@ func TestClientSearch(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client, err := New(server.URL, "engram_test")
+	client, err := New(server.URL, "rmem_test")
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}

@@ -3,7 +3,7 @@
 Status: draft (maintainer execution brief)
 
 ## Goal
-Evolve ENGRAM/Ralleh Memory from a strong local-first memory core into a production-grade, multi-agent memory substrate for OpenClaw, Ralleh Flow, and future MCP services.
+Evolve Ralleh Memory from a strong local-first memory core into a production-grade, multi-agent memory substrate for OpenClaw, Ralleh Flow, and future MCP services.
 
 ## Current baseline (already strong)
 - Solid Go boundaries (`cmd/`, `internal/`, `pkg/contracts/`)
@@ -33,7 +33,7 @@ Medium term (v1.2+):
 5. **Knowledge graph layer**
    - Start with relational edge table (`source_id`, `relation`, `target_id`, metadata) + APIs.
 6. **Operational commands**
-   - Added in this slice: `engramctl doctor`, `engramctl stats`, `engramctl rebuild-index` alias.
+   - Added in this slice: `rmemctl doctor`, `rmemctl stats`, `rmemctl rebuild-index` alias.
 7. **Observability**
    - Expand Prometheus and traces around store/search/promote/dream/graph operations.
 

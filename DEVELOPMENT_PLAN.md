@@ -1,11 +1,11 @@
-# ENGRAM v1 Development Plan
+# Ralleh Memory v1 Development Plan
 
 Status: active
 Target: v1.0.0 production-ready local memory service for AILEUN/OpenClaw client VPS deployments.
 
 ## Release definition
 
-ENGRAM v1 is shippable when a VPS can install `engramd` + `engramctl`, ingest memory events, curate governed memory objects, retrieve cited memory through hybrid search, survive restarts, expose quality/health signals, and pass backup/restore and CI release gates.
+Ralleh Memory v1 is shippable when a VPS can install `rmemd` + `rmemctl`, ingest memory events, curate governed memory objects, retrieve cited memory through hybrid search, survive restarts, expose quality/health signals, and pass backup/restore and CI release gates.
 
 ## Non-negotiables
 
@@ -22,7 +22,7 @@ ENGRAM v1 is shippable when a VPS can install `engramd` + `engramctl`, ingest me
 Complete:
 
 - Go repo scaffold.
-- `engramd` and `engramctl` binaries.
+- `rmemd` and `rmemctl` binaries.
 - SQLite store and migrations.
 - Event ingest API.
 - Memory curate/search/correct/deprecate/history APIs.
@@ -40,7 +40,7 @@ Tasks:
 
 - Add `GET /v1/memory/{id}`.
 - Add API tests for direct fetch and not-found behavior.
-- Add API-backed `engramctl` commands:
+- Add API-backed `rmemctl` commands:
   - `health`
   - `ingest`
   - `curate`
@@ -120,7 +120,7 @@ Exit gates:
 
 ## Milestone 4 — Qdrant semantic index + hybrid retrieval
 
-Goal: make ENGRAM real semantic memory, not just SQLite text search.
+Goal: make Ralleh Memory real semantic memory, not just SQLite text search.
 
 Tasks:
 
@@ -194,20 +194,20 @@ Exit gates:
 
 ## Milestone 7 — Legacy script compatibility and cutover
 
-Goal: OpenClaw memory scripts can route through ENGRAM without breaking current workflows.
+Goal: OpenClaw memory scripts can route through Ralleh Memory without breaking current workflows.
 
 Tasks:
 
 - Add compatibility wrappers for existing JS memory scripts.
-- Route new writes through `engramd` where possible.
+- Route new writes through `rmemd` where possible.
 - Add old-vs-new parity tests for search output shape.
 - Keep read-only debug scripts during transition.
-- Document fallback behavior if `engramd` is unavailable.
+- Document fallback behavior if `rmemd` is unavailable.
 
 Exit gates:
 
 - Existing memory workflows still pass.
-- ENGRAM-backed search returns equivalent or better cited results.
+- Ralleh Memory-backed search returns equivalent or better cited results.
 
 ## Milestone 8 — Production packaging and release
 
@@ -249,12 +249,12 @@ Completed:
 - Added v1 development/release plan.
 - Added `GET /v1/memory/{object_id}`.
 - Added API integration coverage for direct fetch and not-found behavior.
-- Added API-backed `engramctl` commands: `health`, `ingest`, `curate`, `search`, `get`, `correct`, `deprecate`, and `history`.
+- Added API-backed `rmemctl` commands: `health`, `ingest`, `curate`, `search`, `get`, `correct`, `deprecate`, and `history`.
 - Updated README with API and CLI usage.
 
 Verification:
 
-- CLI smoke with live `engramd` passed for health, ingest, curate, get, search, correct, history, and quality.
+- CLI smoke with live `rmemd` passed for health, ingest, curate, get, search, correct, history, and quality.
 - Local gates passed: formatting, `go mod tidy`, `git diff --check`, `go test ./...`, `go vet ./...`, `staticcheck ./...`, `govulncheck ./...`, `go test -race ./...`, `make build`.
 
 ### 2026-05-23 — Milestone 2 slice A
@@ -297,19 +297,19 @@ Completed:
 - Added deterministic UUID-shaped Qdrant point IDs from source IDs.
 - Added Qdrant client tests with `httptest`.
 - Added config field `storage.qdrant_collection` and validation.
-- Updated example config with `engram_memory` collection.
+- Updated example config with `rmem_memory` collection.
 
 Verification:
 
 - Local gates passed: formatting, `go mod tidy`, `git diff --check`, `go test ./...`, `go vet ./...`, `staticcheck ./...`, `govulncheck ./...`, `go test -race ./...`, `make build`.
-- Live Qdrant smoke passed against `http://127.0.0.1:6333` using temporary `engram_smoke` collection.
+- Live Qdrant smoke passed against `http://127.0.0.1:6333` using temporary `rmem_smoke` collection.
 
 ### 2026-05-23 — Milestone 4 slice B
 
 Completed:
 
 - Added index service that embeds memory objects, upserts them into Qdrant, and formats semantic search hits with citations.
-- Wired `engramd` to initialize Qdrant when configured and ensure the collection exists.
+- Wired `rmemd` to initialize Qdrant when configured and ensure the collection exists.
 - Wired curate/correct/deprecate paths to update the vector index.
 - Wired retrieval to run semantic search first and de-duplicate SQLite hits by `object_id`.
 - Treated Qdrant collection already-exists conflicts as successful ensure operations.
@@ -318,28 +318,28 @@ Completed:
 Verification:
 
 - Local gates passed: formatting, `go mod tidy`, `git diff --check`, `go test ./...`, `go vet ./...`, `staticcheck ./...`, `govulncheck ./...`, `go test -race ./...`, `make build`.
-- Live hybrid smoke passed with `engramd` + `engramctl` + local Qdrant collection `engram_hybrid_smoke`; search returned `retrieval_source=qdrant` with citations.
+- Live hybrid smoke passed with `rmemd` + `rmemctl` + local Qdrant collection `rmem_hybrid_smoke`; search returned `retrieval_source=qdrant` with citations.
 
 ### 2026-05-23 — Reindex operator slice
 
 Completed:
 
 - Added SQLite `ListMemoryObjects` helper for operator/indexing workflows.
-- Added `engramctl reindex` to rebuild Qdrant vectors from SQLite memory objects.
+- Added `rmemctl reindex` to rebuild Qdrant vectors from SQLite memory objects.
 - Updated README with reindex command.
 - Added storage coverage for listing hydrated memory objects.
 
 Verification:
 
-- `engramctl reindex` smoke passed against `/tmp/engram-hybrid-smoke.yaml` and local Qdrant collection `engram_hybrid_smoke`.
+- `rmemctl reindex` smoke passed against `/tmp/rmem-hybrid-smoke.yaml` and local Qdrant collection `rmem_hybrid_smoke`.
 - Local gates passed: formatting, `go mod tidy`, `git diff --check`, `go test ./...`, `go vet ./...`, `staticcheck ./...`, `govulncheck ./...`, `go test -race ./...`, `make build`.
 
 ### 2026-05-23 — Packaging and recovery slice
 
 Completed:
 
-- Added `engramctl backup` and `engramctl restore` for SQLite operational recovery.
-- Added hardened systemd unit template at `deploy/systemd/engramd.service`.
+- Added `rmemctl backup` and `rmemctl restore` for SQLite operational recovery.
+- Added hardened systemd unit template at `deploy/systemd/rmemd.service`.
 - Added install script at `scripts/install.sh`.
 - Added release artifact script at `scripts/release.sh`.
 - Added operator runbook at `docs/RUNBOOK.md`.
@@ -347,7 +347,7 @@ Completed:
 
 Verification:
 
-- Backup smoke passed against `/tmp/engram-hybrid-smoke.yaml`.
+- Backup smoke passed against `/tmp/rmem-hybrid-smoke.yaml`.
 - Install script dry-run passed with `DRY_RUN=1`.
 - Release script smoke passed with `scripts/release.sh v1-smoke`, including full release gates and artifact generation under `dist/v1-smoke`.
 
@@ -360,7 +360,7 @@ Completed:
 - Replaced worker manager stub with lifecycle-managed concurrent runtime, retry/dead-letter handling, and graceful stop.
 - Added retrieval latency sampling instrumentation and persisted latency recording.
 - Added quality SLO report generation (ingest lag, retrieval p95, consolidation freshness, correction apply latency, stale-memory rate).
-- Added API endpoint `GET /v1/quality/report` and CLI command `engramctl report`.
+- Added API endpoint `GET /v1/quality/report` and CLI command `rmemctl report`.
 - Added legacy compatibility wrapper `scripts/legacy-memory.sh` plus `docs/LEGACY_COMPAT.md` cutover/fallback notes.
 - Added/updated test coverage for worker lifecycle, latency recording, quality report generation, and API report exposure.
 

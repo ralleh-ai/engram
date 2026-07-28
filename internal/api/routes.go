@@ -64,7 +64,7 @@ func registerRoutes(mux *http.ServeMux, deps Dependencies) {
 		sqliteOK := deps.Health != nil && deps.Health.Ping(r.Context()) == nil
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":      true,
-			"service": "engramd",
+			"service": "rmemd",
 			"time":    time.Now().UTC().Format(time.RFC3339),
 			"storage": map[string]any{"sqlite_ok": sqliteOK},
 		})
@@ -75,7 +75,7 @@ func registerRoutes(mux *http.ServeMux, deps Dependencies) {
 		return func(w http.ResponseWriter, r *http.Request) {
 			scope := scopeFn(r)
 			if !authorized(r, deps.APIKey, deps.APIKeys, scope) {
-				w.Header().Set("WWW-Authenticate", `Bearer realm="engram"`)
+				w.Header().Set("WWW-Authenticate", `Bearer realm="rmem"`)
 				writeJSON(w, http.StatusUnauthorized, map[string]any{
 					"error":   "unauthorized",
 					"message": "missing or invalid bearer token for required scope: " + scope,
@@ -773,17 +773,17 @@ func writeJSON(w http.ResponseWriter, status int, payload map[string]any) {
 
 func writePrometheusMetrics(w http.ResponseWriter, metrics quality.Snapshot) {
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-	_, _ = fmt.Fprintf(w, "# HELP engram_events_total Total ingested events.\n")
-	_, _ = fmt.Fprintf(w, "# TYPE engram_events_total gauge\nengram_events_total %d\n", metrics.EventCount)
-	_, _ = fmt.Fprintf(w, "# HELP engram_memory_objects_total Total memory objects.\n")
-	_, _ = fmt.Fprintf(w, "# TYPE engram_memory_objects_total gauge\nengram_memory_objects_total %d\n", metrics.MemoryObjectCount)
-	_, _ = fmt.Fprintf(w, "# HELP engram_corrections_total Total memory corrections.\n")
-	_, _ = fmt.Fprintf(w, "# TYPE engram_corrections_total gauge\nengram_corrections_total %d\n", metrics.CorrectionCount)
-	_, _ = fmt.Fprintf(w, "# HELP engram_deprecations_total Total memory deprecations.\n")
-	_, _ = fmt.Fprintf(w, "# TYPE engram_deprecations_total gauge\nengram_deprecations_total %d\n", metrics.DeprecationCount)
+	_, _ = fmt.Fprintf(w, "# HELP rmem_events_total Total ingested events.\n")
+	_, _ = fmt.Fprintf(w, "# TYPE rmem_events_total gauge\nrmem_events_total %d\n", metrics.EventCount)
+	_, _ = fmt.Fprintf(w, "# HELP rmem_memory_objects_total Total memory objects.\n")
+	_, _ = fmt.Fprintf(w, "# TYPE rmem_memory_objects_total gauge\nrmem_memory_objects_total %d\n", metrics.MemoryObjectCount)
+	_, _ = fmt.Fprintf(w, "# HELP rmem_corrections_total Total memory corrections.\n")
+	_, _ = fmt.Fprintf(w, "# TYPE rmem_corrections_total gauge\nrmem_corrections_total %d\n", metrics.CorrectionCount)
+	_, _ = fmt.Fprintf(w, "# HELP rmem_deprecations_total Total memory deprecations.\n")
+	_, _ = fmt.Fprintf(w, "# TYPE rmem_deprecations_total gauge\nrmem_deprecations_total %d\n", metrics.DeprecationCount)
 	if metrics.IngestionLagSeconds != nil {
-		_, _ = fmt.Fprintf(w, "# HELP engram_ingestion_lag_seconds Current ingestion lag in seconds.\n")
-		_, _ = fmt.Fprintf(w, "# TYPE engram_ingestion_lag_seconds gauge\nengram_ingestion_lag_seconds %d\n", *metrics.IngestionLagSeconds)
+		_, _ = fmt.Fprintf(w, "# HELP rmem_ingestion_lag_seconds Current ingestion lag in seconds.\n")
+		_, _ = fmt.Fprintf(w, "# TYPE rmem_ingestion_lag_seconds gauge\nrmem_ingestion_lag_seconds %d\n", *metrics.IngestionLagSeconds)
 	}
 	if exposition, err := telemetry.GatherPrometheusText(); err == nil {
 		_, _ = fmt.Fprintln(w)

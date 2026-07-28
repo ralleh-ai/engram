@@ -18,7 +18,7 @@ func testEnv(id string) contracts.MutationEnvelope {
 }
 
 func TestIntegrityCheck(t *testing.T) {
-	store, err := New(filepath.Join(t.TempDir(), "engram.sqlite"))
+	store, err := New(filepath.Join(t.TempDir(), "rmem.sqlite"))
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -36,7 +36,7 @@ func TestIntegrityCheck(t *testing.T) {
 }
 
 func TestApplyMigrationsCreatesContractColumns(t *testing.T) {
-	store, err := New(filepath.Join(t.TempDir(), "engram.sqlite"))
+	store, err := New(filepath.Join(t.TempDir(), "rmem.sqlite"))
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -100,7 +100,7 @@ func TestApplyMigrationsCreatesContractColumns(t *testing.T) {
 
 func TestStoreInsertAndSearch(t *testing.T) {
 	ctx := context.Background()
-	store, err := New(filepath.Join(t.TempDir(), "engram.sqlite"))
+	store, err := New(filepath.Join(t.TempDir(), "rmem.sqlite"))
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -116,7 +116,7 @@ func TestStoreInsertAndSearch(t *testing.T) {
 		EnvironmentID: "client-alpha",
 		OccurredAt:    time.Now().UTC().Format(time.RFC3339),
 		Data: map[string]any{
-			"title": "Ship ENGRAM v1",
+			"title": "Ship Ralleh Memory v1",
 		},
 	}
 
@@ -128,7 +128,7 @@ func TestStoreInsertAndSearch(t *testing.T) {
 		t.Fatalf("expected duplicate insert error")
 	}
 
-	results, err := store.SearchEvents(ctx, "ENGRAM", 10)
+	results, err := store.SearchEvents(ctx, "Ralleh Memory", 10)
 	if err != nil {
 		t.Fatalf("search events: %v", err)
 	}
@@ -147,7 +147,7 @@ func TestStoreInsertAndSearch(t *testing.T) {
 
 func TestListEvents(t *testing.T) {
 	ctx := context.Background()
-	store, err := New(filepath.Join(t.TempDir(), "engram.sqlite"))
+	store, err := New(filepath.Join(t.TempDir(), "rmem.sqlite"))
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -173,7 +173,7 @@ func TestListEvents(t *testing.T) {
 
 func TestMemoryObjectLifecycle(t *testing.T) {
 	ctx := context.Background()
-	store, err := New(filepath.Join(t.TempDir(), "engram.sqlite"))
+	store, err := New(filepath.Join(t.TempDir(), "rmem.sqlite"))
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -188,7 +188,7 @@ func TestMemoryObjectLifecycle(t *testing.T) {
 		ObjectID:       "mem-1",
 		Type:           "decision",
 		SchemaVer:      "v1",
-		Content:        "Use Go for ENGRAM core",
+		Content:        "Use Go for Ralleh Memory core",
 		SourceRefs:     []string{"meeting:2026-05-23"},
 		Confidence:     0.95,
 		Classification: "product",
@@ -215,11 +215,11 @@ func TestMemoryObjectLifecycle(t *testing.T) {
 		t.Fatal("expected duplicate memory object error")
 	}
 
-	corrected, err := store.CorrectMemoryObject(ctx, obj.ObjectID, "Use Go + SQLite for ENGRAM core", "clarified architecture", []string{"adr:0009"}, testEnv("mut-3"))
+	corrected, err := store.CorrectMemoryObject(ctx, obj.ObjectID, "Use Go + SQLite for Ralleh Memory core", "clarified architecture", []string{"adr:0009"}, testEnv("mut-3"))
 	if err != nil {
 		t.Fatalf("correct memory object: %v", err)
 	}
-	if corrected.Content != "Use Go + SQLite for ENGRAM core" {
+	if corrected.Content != "Use Go + SQLite for Ralleh Memory core" {
 		t.Fatalf("unexpected corrected content: %s", corrected.Content)
 	}
 	if corrected.ProvenanceHash == created.ProvenanceHash {
@@ -237,7 +237,7 @@ func TestMemoryObjectLifecycle(t *testing.T) {
 
 func TestMemoryObjectEnvelopeValidationAndDefaults(t *testing.T) {
 	ctx := context.Background()
-	store, err := New(filepath.Join(t.TempDir(), "engram.sqlite"))
+	store, err := New(filepath.Join(t.TempDir(), "rmem.sqlite"))
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -286,7 +286,7 @@ func TestMemoryObjectEnvelopeValidationAndDefaults(t *testing.T) {
 
 func TestSearchMemoryObjectsWithFiltersAndCitations(t *testing.T) {
 	ctx := context.Background()
-	store, err := New(filepath.Join(t.TempDir(), "engram.sqlite"))
+	store, err := New(filepath.Join(t.TempDir(), "rmem.sqlite"))
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -301,7 +301,7 @@ func TestSearchMemoryObjectsWithFiltersAndCitations(t *testing.T) {
 		ObjectID:       "mem-a",
 		Type:           "decision",
 		SchemaVer:      "v1",
-		Content:        "Use Go for ENGRAM core",
+		Content:        "Use Go for Ralleh Memory core",
 		SourceRefs:     []string{"adr:0009"},
 		Confidence:     0.95,
 		Classification: "product",
@@ -400,7 +400,7 @@ func TestSearchMemoryObjectsWithFiltersAndCitations(t *testing.T) {
 
 func TestRetentionCandidatesAndApply(t *testing.T) {
 	ctx := context.Background()
-	store, err := New(filepath.Join(t.TempDir(), "engram.sqlite"))
+	store, err := New(filepath.Join(t.TempDir(), "rmem.sqlite"))
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -458,7 +458,7 @@ func TestRetentionCandidatesAndApply(t *testing.T) {
 
 func TestQualityMetricQueries(t *testing.T) {
 	ctx := context.Background()
-	store, err := New(filepath.Join(t.TempDir(), "engram.sqlite"))
+	store, err := New(filepath.Join(t.TempDir(), "rmem.sqlite"))
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -514,7 +514,7 @@ func TestQualityMetricQueries(t *testing.T) {
 
 func TestListMemoryObjectEventsFilters(t *testing.T) {
 	ctx := context.Background()
-	store, err := New(filepath.Join(t.TempDir(), "engram.sqlite"))
+	store, err := New(filepath.Join(t.TempDir(), "rmem.sqlite"))
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -572,7 +572,7 @@ func TestListMemoryObjectEventsFilters(t *testing.T) {
 
 func TestWorkerJobQueueLifecycle(t *testing.T) {
 	ctx := context.Background()
-	store, err := New(filepath.Join(t.TempDir(), "engram.sqlite"))
+	store, err := New(filepath.Join(t.TempDir(), "rmem.sqlite"))
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -620,7 +620,7 @@ func TestWorkerJobQueueLifecycle(t *testing.T) {
 
 func TestPromotionCandidateUpsertAndCount(t *testing.T) {
 	ctx := context.Background()
-	store, err := New(filepath.Join(t.TempDir(), "engram.sqlite"))
+	store, err := New(filepath.Join(t.TempDir(), "rmem.sqlite"))
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -686,7 +686,7 @@ func TestPromotionCandidateUpsertAndCount(t *testing.T) {
 
 func TestQualitySLOQueries(t *testing.T) {
 	ctx := context.Background()
-	store, err := New(filepath.Join(t.TempDir(), "engram.sqlite"))
+	store, err := New(filepath.Join(t.TempDir(), "rmem.sqlite"))
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -752,7 +752,7 @@ func TestQualitySLOQueries(t *testing.T) {
 
 func TestGraphEdgesPersistFromRelationshipMemories(t *testing.T) {
 	ctx := context.Background()
-	store, err := New(filepath.Join(t.TempDir(), "engram.sqlite"))
+	store, err := New(filepath.Join(t.TempDir(), "rmem.sqlite"))
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -802,7 +802,7 @@ func TestGraphEdgesPersistFromRelationshipMemories(t *testing.T) {
 
 func TestUpsertMemoryRelationshipIncludesMetadata(t *testing.T) {
 	ctx := context.Background()
-	store, err := New(filepath.Join(t.TempDir(), "engram.sqlite"))
+	store, err := New(filepath.Join(t.TempDir(), "rmem.sqlite"))
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}

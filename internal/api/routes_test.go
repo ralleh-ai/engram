@@ -27,7 +27,7 @@ type apiTestServer struct {
 func newAPITestServer(t *testing.T) *apiTestServer {
 	t.Helper()
 
-	store, err := sqlitestore.New(filepath.Join(t.TempDir(), "engram.sqlite"))
+	store, err := sqlitestore.New(filepath.Join(t.TempDir(), "rmem.sqlite"))
 	if err != nil {
 		t.Fatalf("new sqlite store: %v", err)
 	}
@@ -61,7 +61,7 @@ func TestMemoryAPIIntegrationLifecycle(t *testing.T) {
 	client := ts.server.Client()
 
 	health := doJSON(t, client, http.MethodGet, ts.server.URL+"/v1/health", nil, http.StatusOK)
-	if health["service"] != "engramd" {
+	if health["service"] != "rmemd" {
 		t.Fatalf("unexpected health response: %+v", health)
 	}
 
@@ -81,7 +81,7 @@ func TestMemoryAPIIntegrationLifecycle(t *testing.T) {
 	curatePayload := map[string]any{
 		"object_id":      "mem-api-1",
 		"type":           "decision",
-		"content":        "ENGRAM API supports integration tests",
+		"content":        "Ralleh Memory API supports integration tests",
 		"source_refs":    []string{"spec:api-integration"},
 		"confidence":     0.85,
 		"classification": "product",
@@ -115,7 +115,7 @@ func TestMemoryAPIIntegrationLifecycle(t *testing.T) {
 	doJSON(t, client, http.MethodPost, ts.server.URL+"/v1/memory/curate", curatePayload2, http.StatusAccepted)
 
 	correctPayload := map[string]any{
-		"content":     "ENGRAM API supports HTTP lifecycle integration tests",
+		"content":     "Ralleh Memory API supports HTTP lifecycle integration tests",
 		"reason":      "Clarify API integration coverage",
 		"source_refs": []string{"spec:api-integration"},
 		"envelope": map[string]any{
@@ -126,7 +126,7 @@ func TestMemoryAPIIntegrationLifecycle(t *testing.T) {
 	}
 	correctResp := doJSON(t, client, http.MethodPost, ts.server.URL+"/v1/memory/mem-api-1/correct", correctPayload, http.StatusOK)
 	corrected := mapValue(t, correctResp, "memory")
-	if corrected["content"] != "ENGRAM API supports HTTP lifecycle integration tests" {
+	if corrected["content"] != "Ralleh Memory API supports HTTP lifecycle integration tests" {
 		t.Fatalf("unexpected corrected memory: %+v", corrected)
 	}
 
@@ -266,7 +266,7 @@ func TestMemoryAPIIntegrationLifecycle(t *testing.T) {
 }
 
 func TestMemoryAPIRateLimiter(t *testing.T) {
-	store, err := sqlitestore.New(filepath.Join(t.TempDir(), "engram.sqlite"))
+	store, err := sqlitestore.New(filepath.Join(t.TempDir(), "rmem.sqlite"))
 	if err != nil {
 		t.Fatalf("new sqlite store: %v", err)
 	}
@@ -399,7 +399,7 @@ func TestMemoryAPIIntegrationAgentIsolationSharedWorkspaceMatrix(t *testing.T) {
 }
 
 func TestMemoryAPIAuthAndBodyLimit(t *testing.T) {
-	store, err := sqlitestore.New(filepath.Join(t.TempDir(), "engram.sqlite"))
+	store, err := sqlitestore.New(filepath.Join(t.TempDir(), "rmem.sqlite"))
 	if err != nil {
 		t.Fatalf("new sqlite store: %v", err)
 	}

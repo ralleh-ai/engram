@@ -21,9 +21,9 @@ server:
   rate_limit_per_minute: 0
 
 storage:
-  sqlite_path: "./data/engram.sqlite"
+  sqlite_path: "./data/rmem.sqlite"
   qdrant_url: "http://127.0.0.1:6333"
-  qdrant_collection: "engram_memory"
+  qdrant_collection: "rmem_memory"
   # Optional pgvector backend for long-term semantic index.
   postgres_url: ""
   postgres_schema: "public"

@@ -30,7 +30,7 @@ func BenchmarkPayloadJSONMarshalRedisPath(b *testing.B) {
 }
 
 func BenchmarkSessionAndQueueKeyFormatting(b *testing.B) {
-	s := &WorkingMemoryStore{prefix: "engram"}
+	s := &WorkingMemoryStore{prefix: "rmem"}
 
 	b.ReportAllocs()
 	b.ResetTimer()

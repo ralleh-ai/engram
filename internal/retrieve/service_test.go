@@ -92,7 +92,7 @@ func TestSearchIncludesEventsAndScores(t *testing.T) {
 	svc := NewService(
 		fakeMemorySearcher{results: []map[string]any{{
 			"object_id":   "mem-1",
-			"content":     "Use Go for ENGRAM",
+			"content":     "Use Go for Ralleh Memory",
 			"status":      "accepted",
 			"confidence":  0.9,
 			"citations":   []map[string]any{{"kind": "memory_object", "path": "memory_objects/mem-1"}},

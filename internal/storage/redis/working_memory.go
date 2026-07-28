@@ -26,7 +26,7 @@ func NewWorkingMemoryStore(redisURL, keyPrefix string) (*WorkingMemoryStore, err
 	}
 	prefix := strings.TrimSpace(keyPrefix)
 	if prefix == "" {
-		prefix = "engram"
+		prefix = "rmem"
 	}
 	return &WorkingMemoryStore{client: goredis.NewClient(opts), prefix: prefix}, nil
 }

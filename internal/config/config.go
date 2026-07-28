@@ -95,10 +95,10 @@ func Defaults() Config {
 	cfg.Server.Port = DefaultPort
 	cfg.Server.MaxBodyBytes = DefaultMaxBodyBytes
 	cfg.Server.RateLimitPerMinute = DefaultRateLimitPerMinute
-	cfg.Storage.SQLitePath = "./data/engram.sqlite"
+	cfg.Storage.SQLitePath = "./data/rmem.sqlite"
 	cfg.Storage.PostgresSchema = "public"
 	cfg.Storage.PostgresTable = "memory_vectors"
-	cfg.Storage.RedisKeyPrefix = "engram"
+	cfg.Storage.RedisKeyPrefix = "rmem"
 	cfg.Ingestion.MaxBatchSize = 200
 	cfg.Ingestion.WorkerCount = 1
 	cfg.Quality.EvalInterval = "24h"
@@ -110,30 +110,30 @@ func Defaults() Config {
 }
 
 func (c *Config) ApplyEnv() {
-	setString(&c.Server.Bind, "ENGRAM_SERVER_BIND")
-	setInt(&c.Server.Port, "ENGRAM_SERVER_PORT")
-	setString(&c.Server.APIKey, "ENGRAM_API_KEY")
+	setString(&c.Server.Bind, "RALLEH_MEMORY_SERVER_BIND")
+	setInt(&c.Server.Port, "RALLEH_MEMORY_SERVER_PORT")
+	setString(&c.Server.APIKey, "RALLEH_MEMORY_API_KEY")
 	c.applyScopedTokenEnv()
-	setInt64(&c.Server.MaxBodyBytes, "ENGRAM_MAX_BODY_BYTES")
-	setInt(&c.Server.RateLimitPerMinute, "ENGRAM_RATE_LIMIT_PER_MINUTE")
-	setString(&c.Storage.SQLitePath, "ENGRAM_SQLITE_PATH")
-	setString(&c.Storage.QdrantURL, "ENGRAM_QDRANT_URL")
-	setString(&c.Storage.QdrantCollection, "ENGRAM_QDRANT_COLLECTION")
-	setString(&c.Storage.PostgresURL, "ENGRAM_POSTGRES_URL")
-	setString(&c.Storage.PostgresSchema, "ENGRAM_POSTGRES_SCHEMA")
-	setString(&c.Storage.PostgresTable, "ENGRAM_POSTGRES_TABLE")
-	setString(&c.Storage.RedisURL, "ENGRAM_REDIS_URL")
-	setString(&c.Storage.RedisKeyPrefix, "ENGRAM_REDIS_KEY_PREFIX")
-	setBool(&c.Feature.WorkingMemorySessions, "ENGRAM_FEATURE_WORKING_MEMORY_SESSIONS")
-	setBool(&c.Feature.WorkingMemoryQueues, "ENGRAM_FEATURE_WORKING_MEMORY_QUEUES")
-	setBool(&c.Feature.LongTermPGVector, "ENGRAM_FEATURE_LONG_TERM_PGVECTOR")
-	setInt(&c.Ingestion.MaxBatchSize, "ENGRAM_MAX_BATCH_SIZE")
-	setInt(&c.Ingestion.WorkerCount, "ENGRAM_WORKER_COUNT")
-	setString(&c.Quality.EvalInterval, "ENGRAM_QUALITY_EVAL_INTERVAL")
-	setInt(&c.Retention.EventRetentionDays, "ENGRAM_RETENTION_EVENT_DAYS")
-	setInt(&c.Retention.DeprecatedMemoryRetentionDays, "ENGRAM_RETENTION_DEPRECATED_MEMORY_DAYS")
-	setInt(&c.Retention.StaleMemoryDays, "ENGRAM_RETENTION_STALE_MEMORY_DAYS")
-	setInt(&c.Retention.MaxCandidates, "ENGRAM_RETENTION_MAX_CANDIDATES")
+	setInt64(&c.Server.MaxBodyBytes, "RALLEH_MEMORY_MAX_BODY_BYTES")
+	setInt(&c.Server.RateLimitPerMinute, "RALLEH_MEMORY_RATE_LIMIT_PER_MINUTE")
+	setString(&c.Storage.SQLitePath, "RALLEH_MEMORY_SQLITE_PATH")
+	setString(&c.Storage.QdrantURL, "RALLEH_MEMORY_QDRANT_URL")
+	setString(&c.Storage.QdrantCollection, "RALLEH_MEMORY_QDRANT_COLLECTION")
+	setString(&c.Storage.PostgresURL, "RALLEH_MEMORY_POSTGRES_URL")
+	setString(&c.Storage.PostgresSchema, "RALLEH_MEMORY_POSTGRES_SCHEMA")
+	setString(&c.Storage.PostgresTable, "RALLEH_MEMORY_POSTGRES_TABLE")
+	setString(&c.Storage.RedisURL, "RALLEH_MEMORY_REDIS_URL")
+	setString(&c.Storage.RedisKeyPrefix, "RALLEH_MEMORY_REDIS_KEY_PREFIX")
+	setBool(&c.Feature.WorkingMemorySessions, "RALLEH_MEMORY_FEATURE_WORKING_MEMORY_SESSIONS")
+	setBool(&c.Feature.WorkingMemoryQueues, "RALLEH_MEMORY_FEATURE_WORKING_MEMORY_QUEUES")
+	setBool(&c.Feature.LongTermPGVector, "RALLEH_MEMORY_FEATURE_LONG_TERM_PGVECTOR")
+	setInt(&c.Ingestion.MaxBatchSize, "RALLEH_MEMORY_MAX_BATCH_SIZE")
+	setInt(&c.Ingestion.WorkerCount, "RALLEH_MEMORY_WORKER_COUNT")
+	setString(&c.Quality.EvalInterval, "RALLEH_MEMORY_QUALITY_EVAL_INTERVAL")
+	setInt(&c.Retention.EventRetentionDays, "RALLEH_MEMORY_RETENTION_EVENT_DAYS")
+	setInt(&c.Retention.DeprecatedMemoryRetentionDays, "RALLEH_MEMORY_RETENTION_DEPRECATED_MEMORY_DAYS")
+	setInt(&c.Retention.StaleMemoryDays, "RALLEH_MEMORY_RETENTION_STALE_MEMORY_DAYS")
+	setInt(&c.Retention.MaxCandidates, "RALLEH_MEMORY_RETENTION_MAX_CANDIDATES")
 }
 
 func (c Config) Validate() error {
@@ -212,9 +212,9 @@ func (c *Config) applyScopedTokenEnv() {
 		}
 		c.Server.APIKeys = append(c.Server.APIKeys, APIKeyConfig{Name: name, Token: token, Scopes: scopes})
 	}
-	appendScoped("read-env", os.Getenv("ENGRAM_READ_API_KEY"), []string{"read"})
-	appendScoped("write-env", os.Getenv("ENGRAM_WRITE_API_KEY"), []string{"read", "write"})
-	appendScoped("admin-env", os.Getenv("ENGRAM_ADMIN_API_KEY"), []string{"admin"})
+	appendScoped("read-env", os.Getenv("RALLEH_MEMORY_READ_API_KEY"), []string{"read"})
+	appendScoped("write-env", os.Getenv("RALLEH_MEMORY_WRITE_API_KEY"), []string{"read", "write"})
+	appendScoped("admin-env", os.Getenv("RALLEH_MEMORY_ADMIN_API_KEY"), []string{"admin"})
 }
 
 func setString(target *string, key string) {

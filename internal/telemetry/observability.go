@@ -28,13 +28,13 @@ var (
 func Default() *Observability {
 	once.Do(func() {
 		obs := &Observability{
-			tracer: otel.Tracer("engram"),
+			tracer: otel.Tracer("rmem"),
 			opCount: prometheus.NewCounterVec(prometheus.CounterOpts{
-				Name: "engram_operation_total",
+				Name: "rmem_operation_total",
 				Help: "Total operation executions by path and status.",
 			}, []string{"operation", "status"}),
 			opLatency: prometheus.NewHistogramVec(prometheus.HistogramOpts{
-				Name:    "engram_operation_duration_seconds",
+				Name:    "rmem_operation_duration_seconds",
 				Help:    "Operation latency in seconds by path.",
 				Buckets: prometheus.DefBuckets,
 			}, []string{"operation"}),
