@@ -406,6 +406,40 @@ Follow-ups (separate slices, not in this commit):
 - 10.3 dedup + contradiction flagging in dream/promotion consolidation.
 
 
+
+### 10.3 Dedup + contradiction flagging in dream/consolidation
+
+- Add `dream.detectDuplicatesAndContradictions`: during a dream cycle, compares accepted memory objects pairwise using a lexical Jaccard token-overlap heuristic. Same `type` + same `scope` + high overlap (>= 0.6) is flagged as a likely duplicate; same `type` + moderate overlap (0.35-0.6) plus either a negation-marker asymmetry or a >0.3 confidence gap is flagged as a likely contradiction. This is explicitly bag-of-words lexical overlap, not semantic similarity — it will miss paraphrased duplicates and can false-positive on shared named entities in unrelated contexts; a real embedding-based signal (10.1) would strictly improve on it later.
+- Add `models.ConsolidationFlag` (+ `duplicate`/`contradiction` type, `pending_review`/`resolved`/`dismissed` status): a review-only signal, never auto-resolved and never causing deletion/mutation of the underlying memory objects, consistent with this codebase's retention/consolidation philosophy.
+- Add `internal/storage/sqlite` `UpsertConsolidationFlag`/`ConsolidationFlagCount`, backed by a new `memory_consolidation_flags` table (`internal/migrations/0012_memory_consolidation_flags.sql`). Upserts are keyed on `(flag_type, primary_object_id, related_object_id)` with pairs stored in canonical (lexicographically smaller ID first) order, so repeated dream cycles update the same row instead of accumulating duplicate flags.
+- Wire an optional `consolidationFlagWriter` interface into `dream.Service.RunCycle`: when the configured store implements it, flags are detected and persisted and `Report.FlagsCreated` is populated; when it doesn't, flagging is silently skipped (no error), keeping the feature additive/backward compatible with any existing store fake.
+
+Exit gate: a dream cycle over a corpus containing an obvious near-duplicate pair and an obvious negated-claim pair produces exactly those two flag types, and flags are idempotent across repeated cycles (no duplicate rows).
+
+### 2026-07-28 — 10.3 Dedup + contradiction flagging
+
+Completed:
+- Added `internal/dream/dedup.go` (`detectDuplicatesAndContradictions`, `buildFlag`, `tokenSet`, `jaccard`, `hasNegationOnly`, `persistFlags`) and `internal/models/consolidation_flag.go` (`ConsolidationFlag`, `ConsolidationFlagType`, status constants).
+- Added `internal/storage/sqlite/consolidation_flags.go` (`Store.UpsertConsolidationFlag`, `Store.ConsolidationFlagCount`) and migration `internal/migrations/0012_memory_consolidation_flags.sql` (table + status/primary/related indexes + a unique index on `(flag_type, primary_object_id, related_object_id)` backing the upsert-on-conflict).
+- Updated `internal/dream/service.go`: new `flagStore`/`consolidationFlagWriter` optional interfaces, `Report.FlagsCreated` field, `RunCycle` detects and persists flags when the store supports it.
+- Added `internal/dream/service_test.go` coverage: `TestRunCycleWithFlagStoreCreatesDuplicateAndContradictionFlags` (full cycle producing both a duplicate flag for a near-identical pair and a contradiction flag for a negated-claim pair, using a `fakeFlagStore` test double), `TestRunCycleWithoutFlagStoreSupportSkipsFlaggingSilently` (a store without flag support is a safe no-op), `TestDetectDuplicatesAndContradictionsUnit`, `TestDetectDuplicatesAndContradictionsSkipsShortContent`, `TestPersistFlagsCountsErrorsAndSkipsNilWriter`.
+- Added `internal/storage/sqlite/consolidation_flags_test.go`: `TestApplyMigrationsCreatesConsolidationFlagsTable` (fresh-DB migration creates the table; insert then re-upsert the same pair updates in place rather than duplicating rows; pending-review count filter), `TestUpsertConsolidationFlagRequiresFields`.
+
+Verification:
+- `gofmt -l` clean on all files touched this slice.
+- `go build ./...` — pass.
+- `go vet ./...` — pass.
+- `go test ./...` — pass, all packages.
+- `go test -race ./...` — pass, all packages.
+- `make build` — pass.
+- `staticcheck`/`govulncheck`: not installed in this environment; skipped, consistent with the gap noted in the Milestone 9/10.1/10.2/10.4 entries.
+- Committed to local branch `modernization-1-4` (not pushed, not merged).
+
+Note on migration numbering: this slice and the 10.4 (reindex cache) slice were developed concurrently and both initially used migration number `0011`. This slice's migration was renumbered to `0012_memory_consolidation_flags.sql` to resolve the collision; `0011_embedding_cache.sql` (10.4) was left as-is since it was integrated first.
+
+Follow-ups (separate slices, not in this commit):
+- Consider surfacing `memory_consolidation_flags` in `rmemctl report`/`rmemctl doctor` output so operators see pending duplicate/contradiction review counts without a direct DB query.
+- A semantic (embedding-based) similarity signal, layered on top of or replacing the current lexical Jaccard heuristic, once 10.1's real embedding providers are in wider use.
 ## Iteration log
 
 ### 2026-07-28 — 9.1 Search integrity: hash provider mislabeling

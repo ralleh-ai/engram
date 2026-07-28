@@ -110,6 +110,10 @@ make build
 
 `rmemctl reindex` embeds and upserts memory objects into Qdrant in batches (default 64 objects/batch, up to 8 embedding calls in flight per batch) instead of one HTTP round-trip per object, and skips re-embedding/re-upserting any object whose content is unchanged since the last successful reindex (tracked via a `content_hash` in the local `embedding_cache` table). Repeat reindex runs over a mostly-unchanged corpus are therefore much faster than the initial run; `reindex`'s JSON output reports `embedded_count`/`skipped_count` alongside `indexed_count` so you can see the cache-hit rate.
 
+### Dedup / contradiction flags from the dream cycle
+
+Each dream/consolidation cycle now scans accepted memory objects for likely duplicate or contradicting pairs using a lexical (Jaccard token-overlap) heuristic and writes review-only flags to a `memory_consolidation_flags` table -- it never merges, mutates, or deletes memory automatically. The dream cycle's report includes a `flags_created` count. This is a coarse first-pass signal (no semantic/embedding comparison yet); treat flags as "worth a human glance", not proof of an actual duplicate or conflict.
+
 For contributor verification:
 
 ```bash
