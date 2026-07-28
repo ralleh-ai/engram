@@ -21,6 +21,16 @@ type store interface {
 	UpsertMemoryRelationship(ctx context.Context, rel models.MemoryRelationship, env contracts.MutationEnvelope) (models.MemoryRelationship, error)
 }
 
+// flagStore is an optional extension of store: stores that also implement
+// consolidationFlagWriter get dedup/contradiction flags persisted during the
+// dream cycle. This is a separate optional interface (rather than adding
+// the method to `store` directly) so any existing store fakes/mocks that
+// satisfy `store` today keep compiling without modification.
+type flagStore interface {
+	store
+	consolidationFlagWriter
+}
+
 type indexer interface {
 	IndexMemory(ctx context.Context, obj models.MemoryObject) error
 }
@@ -40,6 +50,7 @@ type Report struct {
 	ConceptsCreated     int      `json:"concepts_created"`
 	RelationshipsUpsert int      `json:"relationships_upserted"`
 	Retired             int      `json:"retired"`
+	FlagsCreated        int      `json:"flags_created"`
 	Errors              []string `json:"errors,omitempty"`
 }
 
@@ -96,6 +107,13 @@ func (s *Service) RunCycle(ctx context.Context, opts Options) (rep Report, err e
 	}
 	clusters := clusterMemories(accepted)
 	rep.Clusters = len(clusters)
+
+	if fw, ok := s.store.(consolidationFlagWriter); ok {
+		flags := detectDuplicatesAndContradictions(accepted)
+		created, flagErrs := persistFlags(ctx, fw, flags, now.Format(time.RFC3339))
+		rep.FlagsCreated = created
+		rep.Errors = append(rep.Errors, flagErrs...)
+	}
 
 	envBase := contracts.MutationEnvelope{ActorID: "dream-engine", Signature: "dream-cycle"}
 	cycleTag := now.Format("20060102")
