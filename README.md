@@ -150,7 +150,34 @@ retention:
   deprecated_memory_retention_days: 180
   stale_memory_days: 30
   max_candidates: 1000
+
+embedding:
+  provider: "hash"           # hash (default, offline degraded fallback) | ollama | openai_compatible
+  model: ""                  # required for ollama/openai_compatible, e.g. "nomic-embed-text"
+  base_url: ""               # required for ollama/openai_compatible, e.g. "http://127.0.0.1:11434"
+  api_key: ""                # optional bearer token, used by openai_compatible
 ```
+
+### Embedding provider configuration
+
+By default Ralleh Memory uses `embedding.provider: hash`, a deterministic bag-of-words
+hashing embedder (`internal/embedding.HashProvider`). This is **not** a semantic embedding
+model — it has no notion of meaning or synonymy — and exists only as an offline/degraded
+fallback when no real embedding backend is configured. `/v1/health` reports
+`embedding.hash_fallback_active` so operators can see degraded mode at a glance, and
+hash-fallback search results are never labeled `semantic_score`/`retrieval_source=semantic`.
+
+To use real embeddings, set `embedding.provider` to one of:
+
+- `ollama` — calls a local or remote Ollama server's `/api/embeddings` endpoint
+  (e.g. `nomic-embed-text`). Requires `embedding.base_url` and `embedding.model`.
+- `openai_compatible` — calls an OpenAI-compatible `/v1/embeddings` endpoint (OpenAI
+  itself, or any compatible local/hosted server). Requires `embedding.base_url` and
+  `embedding.model`; `embedding.api_key` is sent as `Authorization: Bearer <key>` when set.
+
+Misconfiguration (an unsupported provider name, or a real provider missing `base_url`/
+`model`) fails fast at startup/config-load time rather than silently falling back to hash
+embeddings.
 
 Supported environment overrides:
 
@@ -172,6 +199,10 @@ Supported environment overrides:
 - `RALLEH_MEMORY_RETENTION_DEPRECATED_MEMORY_DAYS`
 - `RALLEH_MEMORY_RETENTION_STALE_MEMORY_DAYS`
 - `RALLEH_MEMORY_RETENTION_MAX_CANDIDATES`
+- `RALLEH_MEMORY_EMBEDDING_PROVIDER`
+- `RALLEH_MEMORY_EMBEDDING_MODEL`
+- `RALLEH_MEMORY_EMBEDDING_BASE_URL`
+- `RALLEH_MEMORY_EMBEDDING_API_KEY`
 
 ## Production security recommendations
 

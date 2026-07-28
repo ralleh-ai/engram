@@ -296,6 +296,48 @@ Exit gates (milestone-level):
 - Local gates pass: formatting, `go mod tidy`, `git diff --check`, `go test ./...`, `go vet ./...`, `staticcheck ./...`, `govulncheck ./...`, `go test -race ./...`, `make build`.
 - `DEVELOPMENT_PLAN.md` iteration log updated per slice, consistent with existing milestones.
 
+## Milestone 10 — Modernization: real embeddings, reranking, consolidation quality, reindex performance
+
+Goal: close the relevancy/efficiency gaps identified in the 2026-07-28 modernization review — wire a real embedding backend, add optional rerank, add dedup/contradiction detection to consolidation, and speed up reindex.
+
+### 10.1 Real embedding provider (ollama / openai_compatible)
+
+- Add `internal/embedding/http.go`: `OllamaProvider` (calls Ollama's `/api/embeddings`) and `OpenAICompatibleProvider` (calls `/v1/embeddings`), both implementing an `EmbedContext(ctx, text) ([]float32, error)` path so network/decode failures surface as errors instead of silently returning empty vectors.
+- Add `embedding.Config` + `embedding.NewProvider(cfg, vectorSize)` factory selecting `hash` (default) | `ollama` | `openai_compatible`.
+- Wire `EmbeddingConfig` into top-level `config.Config` (`embedding.provider`/`model`/`base_url`/`api_key` YAML fields, `RALLEH_MEMORY_EMBEDDING_*` env overrides). `Validate()` requires `base_url`+`model` for real providers and rejects unknown provider names at config-load time (fail fast, not silent fallback).
+- Add `newEmbedder(cfg)` factory in `cmd/rmemctl/main.go` and inline construction in `cmd/rmemd/main.go`, wiring the configured embedder into every `index.Service` construction site (reindex, import, dream cycle, doctor, repair) instead of hardcoding `embedding.NewHashProvider`.
+- `internal/index/service.go`: `IndexMemory`/`SearchSemantic` now prefer the context-aware `EmbedContext` path when the embedder supports it, falling back to the plain `Embed` method for `HashProvider`; embedding errors now propagate to the caller instead of being swallowed.
+- Preserved existing Milestone 9.1 behavior: `HashProvider.IsHashFallback()` still reports `true`, `/v1/health`'s `embedding.hash_fallback_active` flag and the `retrieval_source=*_hash_fallback` labeling are unaffected — hash remains an explicit degraded offline-only fallback, never labeled semantic.
+
+Exit gate: real embedding provider selectable via config, fails fast on misconfiguration, covered by `httptest`-mocked unit tests (no live external API required for CI).
+
+### 2026-07-28 — 10.1 Real embedding provider
+
+Completed:
+- Added `internal/embedding/http.go` (`OllamaProvider`, `OpenAICompatibleProvider`, `embedding.Config`, `embedding.NewProvider`).
+- Added `internal/embedding/http_test.go`: `httptest`-mocked coverage for both providers (happy path, non-2xx status, empty-vector response, missing-auth-header behavior, misconfiguration errors) plus `NewProvider` selection tests (default hash, explicit hash, ollama, openai_compatible, unknown provider).
+- Added `EmbeddingConfig` to `internal/config/config.go` with YAML tag `embedding`, `Defaults()` setting `Provider: "hash"`, `ApplyEnv()` reading `RALLEH_MEMORY_EMBEDDING_{PROVIDER,MODEL,BASE_URL,API_KEY}`, and `Validate()` requiring `base_url`+`model` for `ollama`/`openai_compatible` and rejecting unsupported provider names.
+- Added `internal/config/config_test.go` coverage: rejects invalid provider name, rejects real provider missing base_url/model, accepts default hash provider, accepts real provider with base_url+model set, and env-override test for all four `RALLEH_MEMORY_EMBEDDING_*` variables.
+- Added `newEmbedder(cfg)` in `cmd/rmemctl/main.go`, replacing five hardcoded `embedding.NewHashProvider(...)` call sites (`runImport`, `runReindex`, `runDreamCycle`, `runDoctor`, `runRepair`) with the configured embedder; misconfiguration is a fatal error (`log.Fatalf`) consistent with other CLI init failures in this file.
+- `cmd/rmemd/main.go`: constructs the configured embedder once at startup (fatal on misconfiguration) and passes it into both the pgvector and Qdrant `index.Service` construction paths, replacing hardcoded hash providers.
+- `internal/index/service.go`: added `embedderCtx` interface and `Service.embed(ctx, text)` helper that prefers `EmbedContext` when the embedder supports it (real providers) and falls back to plain `Embed` (HashProvider, which cannot fail); `IndexMemory`/`SearchSemantic` now return wrapped embedding errors instead of silently indexing/searching with a zero vector.
+- Updated `README.md`: added `embedding:` block to the example config, a new "Embedding provider configuration" section documenting the hash/ollama/openai_compatible providers and fail-fast misconfiguration behavior, and the four new `RALLEH_MEMORY_EMBEDDING_*` environment overrides in the supported-overrides list.
+
+Verification:
+- `gofmt -l` clean on all files touched this slice (pre-existing unformatted files elsewhere in the repo — `internal/govern/service_test.go`, `internal/models/graph.go`, `internal/promotion/service_benchmark_test.go`, `internal/retrieve/service_benchmark_test.go`, `internal/storage/pgvector/store_benchmark_test.go`, `internal/storage/redis/working_memory_benchmark_test.go`, `pkg/contracts/contracts.go` — left untouched, out of scope for this slice).
+- `go build ./...` — pass.
+- `go vet ./...` — pass.
+- `go test ./...` — pass, all packages.
+- `go test -race ./...` — pass, all packages.
+- `make build` — pass.
+- `staticcheck`/`govulncheck`: not installed in this environment; skipped, consistent with the same gap noted in the Milestone 9 iteration log entries.
+- Committed to local branch `modernization-1-4` (not pushed, not merged): commit `feat(embedding): add real embedding provider (ollama/openai_compatible)`.
+
+Follow-ups (separate slices, not in this commit):
+- 10.2 rerank stage on top-k hybrid results.
+- 10.3 dedup + contradiction flagging in dream/promotion consolidation.
+- 10.4 batched + hash-cached embedding upserts for reindex, with corpus-size benchmarks.
+
 ## Iteration log
 
 ### 2026-07-28 — 9.1 Search integrity: hash provider mislabeling
