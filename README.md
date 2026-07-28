@@ -106,6 +106,10 @@ make build
 ./bin/rmemctl backup --config ./rmem.yaml --out ./data/backups/rmem.sqlite.bak
 ```
 
+### Reindex performance (batching + content-hash cache)
+
+`rmemctl reindex` embeds and upserts memory objects into Qdrant in batches (default 64 objects/batch, up to 8 embedding calls in flight per batch) instead of one HTTP round-trip per object, and skips re-embedding/re-upserting any object whose content is unchanged since the last successful reindex (tracked via a `content_hash` in the local `embedding_cache` table). Repeat reindex runs over a mostly-unchanged corpus are therefore much faster than the initial run; `reindex`'s JSON output reports `embedded_count`/`skipped_count` alongside `indexed_count` so you can see the cache-hit rate.
+
 For contributor verification:
 
 ```bash

@@ -363,6 +363,48 @@ Verification:
 Follow-ups (separate slices, not in this commit):
 - 10.3 dedup + contradiction flagging in dream/promotion consolidation.
 - 10.4 batched + hash-cached embedding upserts for reindex, with corpus-size benchmarks.
+### 10.4 Batched + hash-cached embedding upserts for reindex
+
+- Add `index.Service.IndexMemories(ctx, objects, cache, batchSize)`: embeds and upserts multiple memory objects per call instead of one `IndexMemory` call per object in a loop. Within each batch (default `DefaultBatchSize = 64`), embedding calls run with up to `DefaultEmbedConcurrency = 8` goroutines in flight, then the resulting points are upserted to the vector store in a single `Upsert` call per batch instead of one per object.
+- Add `index.EmbeddingCache` interface (`Get`/`Put` keyed by object ID) and `index.ContentHash(obj)` (sha256 of the same `memoryText(obj)` string used as embedding input). `IndexMemories` skips re-embedding/re-upserting any object whose current content hash matches a cached entry with the same point ID and vector size — only new or changed objects are processed.
+- Add `internal/storage/sqlite` `EmbeddingCacheStore` (implements `index.EmbeddingCache`) backed by a new `embedding_cache` table (`internal/migrations/0011_embedding_cache.sql`), storing `object_id`, `content_hash`, `point_id`, `vector_size`, `updated_at`.
+- Wire `IndexMemories` + the sqlite-backed cache into `rmemctl reindex` (`runReindex` in `cmd/rmemctl/main.go`), replacing the prior one-object-per-`IndexMemory`-call loop; the CLI now reports `embedded_count`/`skipped_count` alongside `indexed_count`.
+- Note on "batching" scope: the minimal Ollama/OpenAI-compatible embeddings endpoints this client targets do not expose a true multi-text batch-embedding request shape, so "batched" for HTTP embedding providers means pipelining several concurrent single-item `EmbedContext` calls per Qdrant upsert batch, not one HTTP request carrying many texts. The `HashProvider` embeds synchronously in-process (no network call), so concurrency there only overlaps CPU-bound hashing work. Qdrant upsert batching (fewer, larger point-upsert calls) is real batching regardless of embedding provider.
+
+Exit gate: repeat `rmemctl reindex` runs over an unchanged corpus embed/upsert effectively nothing (cache hit), and reindex over a large corpus issues far fewer Qdrant upsert round-trips than before; both properties covered by unit tests and a corpus-size benchmark.
+
+### 2026-07-28 — 10.4 Batched + cached reindex
+
+Completed:
+- Added `index.Service.IndexMemories`, `index.EmbeddingCache`/`EmbeddingCacheEntry`, `index.ContentHash`, `index.DefaultBatchSize`, `index.DefaultEmbedConcurrency` in `internal/index/service.go`; `IndexMemory` now delegates its point-construction to a shared `pointForObject` helper reused by `IndexMemories`.
+- Added `internal/storage/sqlite/embedding_cache.go` (`Store.GetEmbeddingCache`/`Store.UpsertEmbeddingCache`, transactional upsert-or-update) and `internal/storage/sqlite/embedding_cache_adapter.go` (`EmbeddingCacheStore`, adapting `*Store` to `index.EmbeddingCache`).
+- Added migration `internal/migrations/0011_embedding_cache.sql` creating the `embedding_cache` table plus an index on `content_hash`.
+- Updated `cmd/rmemctl/main.go`'s `runReindex` to call `indexSvc.IndexMemories(ctx, objects, cache, index.DefaultBatchSize)` instead of looping over `IndexMemory`, and to report `embedded_count`/`skipped_count` in its JSON output.
+- Added `internal/index/service_test.go` coverage: `TestServiceIndexMemoriesBatchesAndUpsertsAll` (10 objects, batch size 3 -> 4 upsert calls, not 10), `TestServiceIndexMemoriesSkipsUnchangedCachedContent` (cold run embeds both objects; warm run with unchanged content skips both and issues zero upsert calls; changing one object's content re-embeds only that one), `TestServiceIndexMemoriesEmptyIsNoop`.
+- Added `internal/storage/sqlite/embedding_cache_test.go`: fresh-DB migration test (`TestApplyMigrationsCreatesEmbeddingCacheTable`) verifying the table exists post-`ApplyMigrations`, insert/read round-trip, and update-in-place (not duplicate) semantics; `TestUpsertEmbeddingCacheEmptyIsNoop`.
+- Added `internal/index/reindex_benchmark_test.go` (`BenchmarkIndexMemoriesReindex`), following the corpus-size style of `internal/storage/sqlite/search_benchmark_test.go`, benchmarking `IndexMemories` at 100/1000/10000-object corpora, both cold (empty cache) and warm (cache pre-populated from an identical prior run). No live Qdrant instance is required or used: the benchmark reuses `internal/index`'s existing `fakeVectorStore` test double (the same one `TestServiceIndexMemory` uses), so the real batching/caching/concurrency logic in `IndexMemories` runs exactly as it would in production; only the network Qdrant upsert call itself is faked. Actual measured results on this run (`go test -bench=BenchmarkIndexMemoriesReindex -benchtime=1x -run=^$ ./internal/index/...`, single-iteration `-benchtime=1x` since corpora are large and deterministic):
+  - 100 objects: cold 761,806 ns/op (498,416 B/op, 6,139 allocs/op) vs warm 154,231 ns/op (97,248 B/op, 1,109 allocs/op) — ~4.9x faster warm.
+  - 1,000 objects: cold 8,255,384 ns/op (4,744,440 B/op, 60,903 allocs/op) vs warm 1,522,471 ns/op (1,061,624 B/op, 11,015 allocs/op) — ~5.4x faster warm.
+  - 10,000 objects: cold 76,429,693 ns/op (47,773,200 B/op, 608,499 allocs/op) vs warm 17,281,655 ns/op (10,161,752 B/op, 110,071 allocs/op) — ~4.4x faster warm.
+  - These numbers reflect in-process embedding (HashProvider) + faked Qdrant upserts only; a real deployment with a network-backed embedding provider (ollama/openai_compatible, see 10.1) and live Qdrant would see a larger absolute speedup from cache hits, since a skipped object avoids an HTTP embedding round-trip entirely, not just local hashing.
+- Updated `README.md` noting the reindex behavior change (batched upserts + content-hash cache skipping unchanged objects, `embedded_count`/`skipped_count` reindex output fields).
+
+Verification:
+- `gofmt -l` clean on all files touched this slice (same pre-existing unformatted files noted in the 10.1/10.2 entries above were left untouched, out of scope for this slice).
+- `go build ./...` — pass.
+- `go vet ./...` — pass.
+- `go test ./...` — pass, all packages.
+- `go test -race ./...` — pass, all packages.
+- `make build` — pass.
+- `go test -bench=BenchmarkIndexMemoriesReindex -benchtime=1x -run=^$ ./internal/index/...` — pass, real numbers reported above (not fabricated).
+- `staticcheck`/`govulncheck`: not installed in this environment; skipped, consistent with the same gap noted in the Milestone 9/10.1/10.2 entries.
+- Committed to local branch `modernization-1-4` (not pushed, not merged).
+
+Note on this slice's development: a shared-worktree race with a concurrently-running item (10.3, dedup/contradiction) caused this slice's uncommitted working-tree changes to be reset once mid-development, since both slices were editing the same checked-out working directory on separate branches simultaneously. The `IndexMemories`/cache-wiring code was reconstructed and re-verified from scratch after that incident; no fabricated results — every verification line above was re-run against the final, actually-committed state.
+
+Follow-ups (separate slices, not in this commit):
+- 10.3 dedup + contradiction flagging in dream/promotion consolidation.
+
 
 ## Iteration log
 

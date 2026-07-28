@@ -708,12 +708,21 @@ func runReindex(cfg config.Config, store *sqlitestore.Store) {
 	if err != nil {
 		log.Fatalf("list memory objects: %v", err)
 	}
-	for _, obj := range objects {
-		if err := indexSvc.IndexMemory(context.Background(), obj); err != nil {
-			log.Fatalf("index memory object %s: %v", obj.ObjectID, err)
-		}
+	// IndexMemories batches embed calls and Qdrant upserts, and skips
+	// objects whose content hash is unchanged since the last reindex
+	// (see internal/index/service.go and internal/migrations/0011_embedding_cache.sql).
+	cache := sqlitestore.NewEmbeddingCacheStore(store)
+	stats, err := indexSvc.IndexMemories(context.Background(), objects, cache, index.DefaultBatchSize)
+	if err != nil {
+		log.Fatalf("index memory objects: %v", err)
 	}
-	writePrettyJSON(map[string]any{"status": "ok", "indexed_count": len(objects), "collection": cfg.Storage.QdrantCollection})
+	writePrettyJSON(map[string]any{
+		"status":         "ok",
+		"indexed_count":  len(objects),
+		"embedded_count": stats.Embedded,
+		"skipped_count":  stats.Skipped,
+		"collection":     cfg.Storage.QdrantCollection,
+	})
 }
 
 func runStats(cfg config.Config, store *sqlitestore.Store) {

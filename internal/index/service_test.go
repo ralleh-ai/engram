@@ -2,6 +2,7 @@ package index
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -13,10 +14,11 @@ import (
 )
 
 type fakeVectorStore struct {
-	ensured int
-	upserts []qdrant.Point
-	search  []qdrant.SearchResult
-	filter  map[string]any
+	ensured     int
+	upserts     []qdrant.Point
+	upsertCalls int
+	search      []qdrant.SearchResult
+	filter      map[string]any
 }
 
 func (f *fakeVectorStore) EnsureCollection(context.Context, int) error {
@@ -25,6 +27,7 @@ func (f *fakeVectorStore) EnsureCollection(context.Context, int) error {
 }
 
 func (f *fakeVectorStore) Upsert(_ context.Context, points []qdrant.Point) error {
+	f.upsertCalls++
 	f.upserts = append(f.upserts, points...)
 	return nil
 }
@@ -55,6 +58,123 @@ func TestServiceIndexMemory(t *testing.T) {
 	}
 	if vectors.upserts[0].Payload["object_id"] != "mem-1" {
 		t.Fatalf("unexpected payload: %+v", vectors.upserts[0].Payload)
+	}
+}
+
+// fakeEmbeddingCache is an in-memory index.EmbeddingCache used to exercise
+// IndexMemories' skip-unchanged-content behavior without a real database.
+type fakeEmbeddingCache struct {
+	entries map[string]EmbeddingCacheEntry
+}
+
+func newFakeEmbeddingCache() *fakeEmbeddingCache {
+	return &fakeEmbeddingCache{entries: map[string]EmbeddingCacheEntry{}}
+}
+
+func (f *fakeEmbeddingCache) Get(_ context.Context, objectIDs []string) (map[string]EmbeddingCacheEntry, error) {
+	out := make(map[string]EmbeddingCacheEntry, len(objectIDs))
+	for _, id := range objectIDs {
+		if entry, ok := f.entries[id]; ok {
+			out[id] = entry
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeEmbeddingCache) Put(_ context.Context, entries map[string]EmbeddingCacheEntry) error {
+	for id, entry := range entries {
+		f.entries[id] = entry
+	}
+	return nil
+}
+
+func testMemoryObject(id, content string) models.MemoryObject {
+	obj := models.MemoryObject{ObjectID: id, Type: "decision", Content: content, SourceRefs: []string{"spec:index"}, Confidence: 0.8, Classification: "product"}
+	_ = obj.NormalizeAndValidate(testNow())
+	return obj
+}
+
+func TestServiceIndexMemoriesBatchesAndUpsertsAll(t *testing.T) {
+	vectors := &fakeVectorStore{}
+	svc := NewService(vectors, embedding.NewHashProvider(16), 16)
+
+	objects := make([]models.MemoryObject, 0, 10)
+	for i := 0; i < 10; i++ {
+		objects = append(objects, testMemoryObject(fmt.Sprintf("mem-%d", i), fmt.Sprintf("content %d", i)))
+	}
+
+	stats, err := svc.IndexMemories(context.Background(), objects, nil, 3)
+	if err != nil {
+		t.Fatalf("index memories: %v", err)
+	}
+	if stats.Total != 10 || stats.Embedded != 10 || stats.Skipped != 0 {
+		t.Fatalf("unexpected stats: %+v", stats)
+	}
+	if len(vectors.upserts) != 10 {
+		t.Fatalf("expected 10 total upserted points, got %d", len(vectors.upserts))
+	}
+	// batchSize=3 over 10 objects means 4 Upsert calls (3,3,3,1) rather
+	// than one call per object.
+	if vectors.upsertCalls != 4 {
+		t.Fatalf("expected 4 batched upsert calls, got %d", vectors.upsertCalls)
+	}
+}
+
+func TestServiceIndexMemoriesSkipsUnchangedCachedContent(t *testing.T) {
+	vectors := &fakeVectorStore{}
+	svc := NewService(vectors, embedding.NewHashProvider(16), 16)
+	cache := newFakeEmbeddingCache()
+
+	objects := []models.MemoryObject{
+		testMemoryObject("mem-1", "alpha"),
+		testMemoryObject("mem-2", "beta"),
+	}
+
+	// First run: cold cache, both objects embedded and upserted.
+	stats, err := svc.IndexMemories(context.Background(), objects, cache, 10)
+	if err != nil {
+		t.Fatalf("index memories (cold): %v", err)
+	}
+	if stats.Embedded != 2 || stats.Skipped != 0 {
+		t.Fatalf("unexpected cold-cache stats: %+v", stats)
+	}
+
+	// Second run, unchanged content: both objects skipped.
+	vectors.upsertCalls = 0
+	stats, err = svc.IndexMemories(context.Background(), objects, cache, 10)
+	if err != nil {
+		t.Fatalf("index memories (warm): %v", err)
+	}
+	if stats.Embedded != 0 || stats.Skipped != 2 {
+		t.Fatalf("unexpected warm-cache stats: %+v", stats)
+	}
+	if vectors.upsertCalls != 0 {
+		t.Fatalf("expected no upsert calls when cache is fully warm, got %d", vectors.upsertCalls)
+	}
+
+	// Change one object's content: only that one should be re-embedded.
+	objects[0] = testMemoryObject("mem-1", "alpha-changed")
+	stats, err = svc.IndexMemories(context.Background(), objects, cache, 10)
+	if err != nil {
+		t.Fatalf("index memories (partial change): %v", err)
+	}
+	if stats.Embedded != 1 || stats.Skipped != 1 {
+		t.Fatalf("unexpected partial-change stats: %+v", stats)
+	}
+}
+
+func TestServiceIndexMemoriesEmptyIsNoop(t *testing.T) {
+	vectors := &fakeVectorStore{}
+	svc := NewService(vectors, embedding.NewHashProvider(16), 16)
+	stats, err := svc.IndexMemories(context.Background(), nil, nil, 0)
+	if err != nil {
+		t.Fatalf("index memories (empty): %v", err)
+	}
+	if stats.Total != 0 || stats.Embedded != 0 || stats.Skipped != 0 {
+		t.Fatalf("expected zero stats for empty input, got %+v", stats)
+	}
+	if len(vectors.upserts) != 0 {
+		t.Fatalf("expected no upserts for empty input")
 	}
 }
 
